@@ -12,9 +12,12 @@ object AiText {
     val listening get() = t("Listening…", "Je vous écoute…")
     val working get() = t("Working on it…", "Je m'en occupe…")
     val editing get() = t("Editing", "Montage en cours")
+    val addMedia get() = t("Add photos or videos", "Ajouter des photos ou des vidéos")
     val undo get() = t("Undo", "Annuler")
     val undone get() = t("Undone", "Annulé")
     val settings get() = t("Assistant settings", "Réglages de l'assistant")
+    val homeSetUp get() = t("Add your API key to edit by text or voice", "Ajoutez votre clé API pour monter au clavier ou à la voix")
+    val homeReady get() = t("Ready. Open a project, then the AI tool", "Prêt. Ouvrez un projet, puis l'outil AI")
     val setUp get() = t("Add an API key", "Ajouter une clé API")
     val intro get() = t(
         "Tell me what to change, by typing or with the microphone, and I edit the timeline.",
@@ -26,9 +29,9 @@ object AiText {
     )
     val examples
         get() = if (french) {
-            listOf("Coupe ici et supprime la suite", "Mets un titre jaune au début", "Ajoute des fondus entre les clips", "Passe en 9:16 avec fond flou", "Enlève les silences", "Accélère ce clip 2x")
+            listOf("Fais un spot de 10 secondes avec mes photos", "Coupe ici et supprime la suite", "Mets un titre jaune au début", "Ajoute des fondus entre les clips", "Passe en 9:16 avec fond flou", "Enlève les silences", "Accélère ce clip 2x")
         } else {
-            listOf("Cut here and delete the rest", "Add a yellow title at the start", "Dissolve between all clips", "Make it 9:16 with a blurred background", "Remove the silences", "Speed this clip up 2x")
+            listOf("Make a 10-second spot from my photos", "Cut here and delete the rest", "Add a yellow title at the start", "Dissolve between all clips", "Make it 9:16 with a blurred background", "Remove the silences", "Speed this clip up 2x")
         }
 
     fun made(n: Int) = t(if (n == 1) "1 edit made" else "$n edits made", if (n == 1) "1 modification faite" else "$n modifications faites")

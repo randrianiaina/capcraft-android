@@ -574,6 +574,7 @@ private fun EditTab(
                 Spacer(Modifier.height(16.dp))
             }
         }
+        AssistantCard()
         if (projects.isNotEmpty()) {
             // the recent projects scroll under a narrow card pinned at the right that opens them all,
             // as the reference's strip
@@ -609,6 +610,35 @@ private fun EditTab(
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+/** The assistant, at hand before any project: opens its settings, and says whether a key is in them. */
+@Composable
+private fun AssistantCard() {
+    val context = LocalContext.current
+    val settings = remember { io.github.artcraftandroid.capcraft.ai.AiSettings(context) }
+    var open by remember { mutableStateOf(false) }
+    // read again when the settings close: a key may have been added or taken out
+    val ready = remember(open) { settings.ready }
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Home.Tile)
+            .clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(LucideIcons.WandSparkles, Home.Ink, size = 24.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(io.github.artcraftandroid.capcraft.ai.AiText.title, style = ink(15f, FontWeight.Bold))
+            Text(
+                if (ready) io.github.artcraftandroid.capcraft.ai.AiText.homeReady else io.github.artcraftandroid.capcraft.ai.AiText.homeSetUp,
+                style = ink(12f, color = Home.Muted),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Glyph(LucideIcons.ChevronRight, Home.Muted, size = 20.dp)
+    }
+    Spacer(Modifier.height(16.dp))
+    if (open) io.github.artcraftandroid.capcraft.ui.editor.panels.AssistantSettings(settings) { open = false }
 }
 
 /**

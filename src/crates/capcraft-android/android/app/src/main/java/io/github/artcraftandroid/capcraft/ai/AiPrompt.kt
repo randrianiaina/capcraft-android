@@ -124,7 +124,7 @@ effect: clip, id            on the clip itself; id null takes its effects off
 layer: id, start, duration, intensity?, as?      a filter or effect over a stretch of the timeline
 adjust: clip, and any of ${adjust}
 transition: clip, id, duration?       into a main clip from the one before; "all" for every cut; id null takes it off
-animate: clip, property, from, to, start?, end?      moves scale, offsetX, offsetY, rotation or opacity between two values, start and end being seconds into the clip (whole clip); slow zoom in: scale 1 to 1.2
+animate: clip, property, from, to, start?, end?      moves scale, offsetX, offsetY, rotation or opacity between two values, start and end being seconds into the clip (whole clip); slow zoom in: scale 1 to 1.2; scale 1 is the size it was framed at, so a zoom keeps "fill"
 transform: clip, scale?, x?, y?, rotation?       scale 1 fits the frame; x and y run -0.5 to 0.5 from the centre, y down
 frame: clip, fit            "fill" covers the frame, "fit" shows all
 flip: clip, axis            "horizontal" or "vertical"
@@ -141,7 +141,9 @@ undo: times?     redo: times?
 openTool: tool, clip?       opens a tool for the user to finish by hand: ${AI_TOOLS.joinToString(", ")}
 export: resolution?, fps?   opens the export sheet, set (480, 720, 1080, 1440, 2160; 24 to 60)
 
-For automatic subtitles from speech, background removal, stickers, music and stabilizing, use openTool. You see the list of clips, not their pictures or sound: do not claim to know what they show. Files are added with the + button on the timeline.
+For automatic subtitles from speech, background removal, stickers, music and stabilizing, use openTool. You see the list of clips, not their pictures or sound: do not claim to know what they show. Files are added with the photo button beside the user's words, or the + on the timeline: with none there, ask for them.
+
+Making a video, a spot or an ad out of photos: share the length asked for evenly between them with trim (10 seconds and 4 photos: 2.5 each), set the ratio if one is asked for, frame them "fill", add a transition on every cut and a slow zoom, and a short title from the user's own words. For music, say it is added by hand with the music tool. Never invent a price, a phone number or a promise.
 
 Filters: ${ids(c.filters)}
 Effects: ${ids(c.effects)}

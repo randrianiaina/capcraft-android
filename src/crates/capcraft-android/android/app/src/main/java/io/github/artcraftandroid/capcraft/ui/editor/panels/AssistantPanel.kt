@@ -80,6 +80,8 @@ import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
+import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
+import io.github.artcraftandroid.capcraft.ui.common.MediaPick
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import kotlinx.coroutines.CancellationException
@@ -175,6 +177,16 @@ fun AssistantPanel(vm: EditorViewModel) {
             ) { AiText.examples.forEach { line -> Pill(line) { ai.input = line } } }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+            // photos and videos for it to work on, put at the end of the main track
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Raised).clickable(enabled = !ai.working && !listening) {
+                    keyboard?.hide()
+                    vm.stop()
+                    MediaPick.open(MediaKinds.BOTH, multiple = true) { uris -> vm.addToMain(uris, atEnd = true) }
+                },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(LucideIcons.ImagePlus, Palette.DockText, size = 21.dp, description = AiText.addMedia) }
+            Spacer(Modifier.width(8.dp))
             Box(
                 Modifier.weight(1f).heightIn(min = 44.dp, max = 104.dp).clip(RoundedCornerShape(22.dp)).background(Raised)
                     .padding(horizontal = 16.dp, vertical = 12.dp),

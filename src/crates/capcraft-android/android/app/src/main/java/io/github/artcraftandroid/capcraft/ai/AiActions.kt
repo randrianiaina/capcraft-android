@@ -64,6 +64,8 @@ class AiRunner(
     /** What is left for the editor to do, in order. */
     val ui = mutableListOf<AiUi>()
     private val named = HashMap<String, String>()
+    /** The clips made to cover the frame, to cover the next one too. */
+    private val covering = HashSet<String>()
 
     fun run(actions: List<JSONObject>): List<AiStep> = actions.map { a ->
         val op = a.optString("op")
@@ -140,7 +142,7 @@ class AiRunner(
             "frame" -> clips(a).forEach { c ->
                 val fit = a.optString("fit")
                 if (fit != "fill" && fit != "fit") refuse(AiText.t("fit or fill", "adapter ou remplir"))
-                command(JSONObject().put("op", "frameClip").put("clipId", c.id).put("framing", fit).put("at", 0.0))
+                reframe(c, fit == "fill")
             }
             "flip" -> {
                 val key = if (a.optString("axis").startsWith("v")) "flipV" else "flipH"
@@ -175,7 +177,12 @@ class AiRunner(
                     ?.let { (w, h) -> w.toInt() to h.toInt() } ?: refuse(AiText.t("not a ratio", "format impossible"))
                 if (w == 0 || h == 0 || w > 4 * h || h > 4 * w) refuse(AiText.t("not a ratio", "format impossible"))
                 val (fw, fh) = frame(w, h)
+                val pictures = view.rows.flatMap { it.clips }.filter { it.kind == "video" || it.kind == "image" }
+                val filled = pictures.filter { it.id in covering || framed(it) > 1.005 }.map { it.id }
+                // shown whole and back, which takes the old frame's size out of a zoom before the new one's goes in
+                filled.forEach { id -> clip(id)?.let { reframe(it, false) } }
                 done(session.setCanvas(fw.toUInt(), fh.toUInt()))
+                filled.forEach { id -> clip(id)?.let { reframe(it, true) } }
             }
             "background" -> done(
                 session.setBackground(
@@ -275,8 +282,48 @@ class AiRunner(
             if (end <= start) refuse(AiText.t("nothing between start and end", "rien entre le début et la fin"))
             fun key(at: Double, value: Double) = JSONObject().put("op", "setClipKey").put("clipId", c.id).put("property", property)
                 .put("at", at).put("value", value).put("ease", JSONArray(listOf(0.42, 0.0, 0.58, 1.0)))
-            batch(listOf(JSONObject().put("op", "clearClipKeys").put("clipId", c.id).put("property", property), key(start, from), key(end, to)))
+            // 1 is the size the clip was framed at, so a zoom over a picture that covers the frame never uncovers it
+            val base = if (property == "scale") framed(c) else 1.0
+            batch(listOf(JSONObject().put("op", "clearClipKeys").put("clipId", c.id).put("property", property), key(start, from * base), key(end, to * base)))
         }
+    }
+
+    /** The scale at which a clip's picture covers the frame, 1 being the one that shows it whole; null with no picture. */
+    private fun cover(c: ClipView): Double? {
+        if (c.kind != "video" && c.kind != "image") return null
+        val crop = json(c).optJSONObject("crop")
+        fun off(side: String) = crop?.optDouble(side, 0.0) ?: 0.0
+        val wide = view.width.toDouble() / (c.mediaWidth.toDouble() * (1 - off("left") - off("right")))
+        val high = view.height.toDouble() / (c.mediaHeight.toDouble() * (1 - off("top") - off("bottom")))
+        return (maxOf(wide, high) / minOf(wide, high)).takeIf { it.isFinite() }
+    }
+
+    private fun json(c: ClipView) = runCatching { JSONObject(c.json) }.getOrDefault(JSONObject())
+
+    private fun zoom(c: ClipView): List<JSONObject> = json(c).optJSONArray("keys")
+        ?.let { k -> (0 until k.length()).map { k.getJSONObject(it) }.filter { it.optString("property") == "scale" } }.orEmpty()
+
+    /** The scale a zoom starts from: the one that covers the frame for a clip that does, or 1. */
+    private fun framed(c: ClipView): Double {
+        val cover = cover(c) ?: return 1.0
+        val least = zoom(c).minOfOrNull { it.optDouble("value", 1.0) } ?: json(c).optDouble("scale", 1.0)
+        return if (least >= cover * 0.995) cover else 1.0
+    }
+
+    /** Shows a clip whole or has it cover the frame, a zoom it has going on over its new size. */
+    private fun reframe(c: ClipView, fill: Boolean) {
+        val before = framed(c)
+        val after = if (fill) cover(c) ?: 1.0 else 1.0
+        val keys = zoom(c)
+        val all = mutableListOf<JSONObject>()
+        if (keys.isNotEmpty()) all += JSONObject().put("op", "clearClipKeys").put("clipId", c.id).put("property", "scale")
+        all += JSONObject().put("op", "frameClip").put("clipId", c.id).put("framing", if (fill) "fill" else "fit").put("at", 0.0)
+        keys.mapTo(all) { k ->
+            JSONObject().put("op", "setClipKey").put("clipId", c.id).put("property", "scale").put("at", k.optDouble("at"))
+                .put("value", k.optDouble("value", 1.0) / before * after).also { j -> k.opt("ease")?.let { j.put("ease", it) } }
+        }
+        batch(all)
+        if (fill) covering += c.id else covering -= c.id
     }
 
     private fun place(id: String, a: JSONObject) {

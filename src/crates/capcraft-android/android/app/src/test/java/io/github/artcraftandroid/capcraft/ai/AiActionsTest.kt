@@ -110,6 +110,29 @@ class AiActionsTest {
         assertNotNull(run("""{"op":"transition","clip":"c1","id":"concat.dissolve"}""").single().error)
     }
 
+    /** A photo three by two in a frame of nine by sixteen, covered at 1.5 x 16/9. */
+    private val cover = 1.5 * 16 / 9
+    private fun photo(json: String) = view(RowKind.MAIN to listOf(clip("p1", 0.0, 5.0, "image", json).copy(mediaWidth = 1500u, mediaHeight = 1000u)))
+    private fun on(json: String, op: String): JSONArray {
+        val step = run(op, AiRunner(session, catalog, photo(json), 0, null, { null }, { w, h -> w * 100 to h * 100 })).single()
+        assertNull(step.error)
+        return JSONArray(calls.first { it.startsWith("applyBatch") }.substringAfter('(').substringBeforeLast(')')).also { calls.clear() }
+    }
+
+    @Test fun aZoomKeepsTheFrameCovered() {
+        val zoom = """{"op":"animate","clip":"all","property":"scale","from":1,"to":1.2}"""
+        var made = on("""{"scale":$cover}""", zoom)
+        assertEquals(cover, made.getJSONObject(1).getDouble("value"), 1e-6)
+        assertEquals(cover * 1.2, made.getJSONObject(2).getDouble("value"), 1e-6)
+        // a picture shown whole is zoomed from the whole
+        made = on("""{"scale":1}""", zoom)
+        assertEquals(1.0, made.getJSONObject(1).getDouble("value"), 1e-6)
+        // covering the frame after the zoom takes the zoom along
+        made = on("""{"scale":1,"keys":[{"property":"scale","at":0,"value":1},{"property":"scale","at":1,"value":1.2}]}""", """{"op":"frame","clip":"all","fit":"fill"}""")
+        assertEquals(listOf("clearClipKeys", "frameClip", "setClipKey", "setClipKey"), (0 until made.length()).map { made.getJSONObject(it).getString("op") })
+        assertEquals(cover * 1.2, made.getJSONObject(3).getDouble("value"), 1e-6)
+    }
+
     @Test fun clipsAreFoundByPlaceSelectionAndPlayhead() {
         run("""{"op":"reverse","clip":"main:1"},{"op":"reverse"}""")
         run("""{"op":"reverse"}""", runner(selected = "c1"))

@@ -253,6 +253,7 @@ private fun rootTools(vm: EditorViewModel): List<Tool> = listOfNotNull(
     } else {
         null
     },
+    Tool("assistant", "AI", LucideIcons.WandSparkles) { vm.panel = Panel.Assistant },
     Tool("edit", "Edit", LucideIcons.Scissors) {
         vm.mainClipAtPlayhead()?.let { vm.select(it.id) } ?: run { vm.message = "Add a clip first" }
     },

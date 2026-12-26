@@ -376,4 +376,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
     testImplementation(libs.junit)
+    // Android's own org.json is a stub off the phone
+    testImplementation(libs.json)
 }

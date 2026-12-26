@@ -29,6 +29,7 @@
   <a href="#text-and-stickers">Text &amp; stickers</a> ·
   <a href="#captions-and-sound">Captions &amp; sound</a> ·
   <a href="#export-and-home">Export &amp; Home</a> ·
+  <a href="#ai-assistant">AI assistant</a> ·
   <a href="#planned-features">Planned features</a> ·
   <a href="#building-instructions">Building</a>
 </p>
@@ -119,6 +120,28 @@
 
 <br>
 
+## AI assistant
+
+Say or type what to change ("cut here and delete the rest", "mets un titre jaune au début", "make it 9:16
+with a blurred background") and the assistant edits the timeline. It opens from the wand in the editor's top
+bar, or **AI** in the tools; each request's edits are undone together.
+
+* **Your own API key**: [Gemini](https://aistudio.google.com/apikey), [OpenRouter](https://openrouter.ai/keys),
+  [OmniRoute](https://github.com/diegosouzapw/OmniRoute) (your own gateway, by its address),
+  [Claude](https://platform.claude.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys). The model
+  is chosen automatically, or by you from the service's list.
+* **By voice**: the microphone uses the phone's own speech recognition, in the phone's language or one you choose.
+* **What it can do**: cut, trim, move, speed, volume, filters, adjustments, effects, transitions, titles, captions,
+  sound effects, zooms, aspect ratio, background, silence removal, and open the tools that need your hand.
+* **What leaves the phone**: your request and a description of the timeline (clip names, times, on-screen texts),
+  to the service you chose. Never the videos, photos or sound. Keys are kept encrypted by the phone's keystore.
+  Plain `http` addresses are accepted on a private network only.
+
+The code is in `android/app/src/main/java/.../ai` (`AiPrompt.kt` lists every action, `AiActions.kt` makes them);
+`./gradlew testDebugUnitTest` runs its tests.
+
+<br>
+
 ## Planned features
 
 CapCraft for Android is in beta.
@@ -138,7 +161,8 @@ CapCraft for Android is in beta.
 | Aspect ratios, backgrounds, cover, AutoCut, collage | ✅ |
 | Export at 480p to 4K, 24 to 60 fps, GIF and photo, saved to the gallery and shared | ✅ |
 | A music library, downloadable effects and templates | ⬜ |
-| Generative AI, cloud storage, accounts | 🚫 CapCraft is a local app |
+| Editing by typed or spoken requests, with your own API key | ✅ |
+| Generated pictures and videos, cloud storage, accounts | 🚫 CapCraft is a local app |
 
 <sub>✅ works today · 🚧 in progress · ⬜ not started · 🚫 not planned</sub>
 

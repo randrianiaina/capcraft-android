@@ -393,16 +393,21 @@ internal val TRENDING_SOUNDS = listOf("Whoosh", "Pop", "Ding", "Boom")
 /** How long the sound effect [name] runs, in seconds, or null when there is none by that name. */
 internal fun soundFxSeconds(name: String): Double? = SOUNDS.firstOrNull { it.name == name }?.seconds
 
+/** Every sound effect's name. */
+internal val SOUND_NAMES: List<String> get() = SOUNDS.map { it.name }
+
+/** The sound effect [name] as a file of the project at [path], made the first time. */
+internal fun soundFxFile(path: String, name: String): File? = runCatching {
+    val fx = SOUNDS.first { it.name == name }
+    val dir = File(path, "media").apply { mkdirs() }
+    File(dir, "${fx.name}.wav").also { if (!it.exists()) writeWav(it, render(fx)) }
+}.getOrNull()
+
 /** Makes the sound effect [name] (once per project) and puts it on the timeline at the playhead. */
 internal fun addSoundFx(vm: EditorViewModel, name: String, scope: kotlinx.coroutines.CoroutineScope) {
     val fx = SOUNDS.firstOrNull { it.name == name } ?: return
     scope.launch {
-        val file = withContext(Threads.thumbnails) {
-            runCatching {
-                val dir = File(vm.path, "media").apply { mkdirs() }
-                File(dir, "${fx.name}.wav").also { if (!it.exists()) writeWav(it, render(fx)) }
-            }.getOrNull()
-        }
+        val file = withContext(Threads.thumbnails) { soundFxFile(vm.path, fx.name) }
         if (file == null) vm.message = "Could not make that sound" else placeFx(vm, file, fx.name)
     }
 }

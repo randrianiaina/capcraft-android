@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is for a gateway (OmniRoute) on the user's own network, whose address cannot be known here:
+     the assistant refuses it for any host that is not private (ai/AiProvider.kt, baseAddress). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

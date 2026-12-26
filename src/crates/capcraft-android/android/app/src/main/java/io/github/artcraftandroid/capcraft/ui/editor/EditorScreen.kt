@@ -214,6 +214,10 @@ private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Uni
         Box(Modifier.size(44.dp, 50.dp).clickable { vm.stop(); vm.toolSearch = true }, contentAlignment = Alignment.Center) {
             Glyph(LucideIcons.Search, Palette.DockText, size = 24.dp, description = "Find a tool")
         }
+        // the assistant, on hand whatever is selected
+        Box(Modifier.size(44.dp, 50.dp).clickable { vm.stop(); vm.panel = Panel.Assistant }, contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.WandSparkles, Palette.Accent, size = 23.dp, description = io.github.artcraftandroid.capcraft.ai.AiText.title)
+        }
         Spacer(Modifier.weight(1f))
         val t = vm.timeline
         val short = t?.let { min(it.width.toInt(), it.height.toInt()) } ?: 1080

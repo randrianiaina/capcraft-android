@@ -1033,6 +1033,7 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
     var cache by remember { mutableStateOf<Long?>(null) }
+    var assistant by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1041,10 +1042,14 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
+            SettingRow(io.github.artcraftandroid.capcraft.ai.AiText.title, null) { assistant = true }
             SettingRow("Licences", null, onLicences)
             SettingRow("About CapCraft", null, onAbout)
             SettingRow("Version", version, null)
         }
+    }
+    if (assistant) {
+        io.github.artcraftandroid.capcraft.ui.editor.panels.AssistantSettings(remember { io.github.artcraftandroid.capcraft.ai.AiSettings(context) }) { assistant = false }
     }
     if (clearing) {
         HomeConfirm(

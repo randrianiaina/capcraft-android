@@ -99,6 +99,8 @@ sealed interface Panel {
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
+    /** The assistant: edits asked for in words, typed or spoken. */
+    data object Assistant : Panel
 
     /** What a package picker applies to. */
     enum class Target { Clip, Layer }
@@ -169,6 +171,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     @Volatile var lastFrame: android.graphics.Bitmap? = null
 
     private var saveJob: Job? = null
+
+    /** The assistant's conversation about this project, kept while it is open. */
+    val assistant by lazy { io.github.artcraftandroid.capcraft.ai.AiAssistant(this, viewModelScope) }
 
     fun open(incoming: List<Uri>, then: String? = null) {
         if (session != null) return

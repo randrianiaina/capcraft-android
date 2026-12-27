@@ -120,7 +120,8 @@ class AiClient(private val config: AiConfig) {
     private fun exchange(c: HttpURLConnection, body: JSONObject?): JSONObject {
         try {
             c.connectTimeout = 15_000
-            c.readTimeout = 120_000
+            // an animation's script is a long answer
+            c.readTimeout = 240_000
             // a redirect would carry the key to another address
             c.instanceFollowRedirects = false
             c.setRequestProperty("Accept", "application/json")

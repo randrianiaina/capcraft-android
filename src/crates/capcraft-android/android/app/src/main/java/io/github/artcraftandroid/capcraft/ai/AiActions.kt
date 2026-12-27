@@ -28,7 +28,7 @@ fun readPlan(answer: String): AiPlan {
         return AiPlan(text.take(1000), emptyList())
     }
     val a = json.optJSONArray("actions") ?: JSONArray()
-    return AiPlan(json.optString("reply").take(1000), (0 until minOf(a.length(), MOST)).mapNotNull { a.optJSONObject(it) })
+    return AiPlan(json.optString("reply").take(8000), (0 until minOf(a.length(), MOST)).mapNotNull { a.optJSONObject(it) })
 }
 
 /** Something the editor does, rather than the engine, once the edits are made. */
@@ -63,6 +63,11 @@ class AiRunner(
 ) {
     /** What is left for the editor to do, in order. */
     val ui = mutableListOf<AiUi>()
+    /** The animations to make, once the edits are made. */
+    val motions = mutableListOf<AiMotion>()
+    /** The photos to have made first. */
+    var wanted: AiWanted? = null
+        private set
     private val named = HashMap<String, String>()
     /** The clips made to cover the frame, to cover the next one too. */
     private val covering = HashSet<String>()
@@ -203,6 +208,8 @@ class AiRunner(
             "pause" -> ui += AiUi.Pause
             "undo" -> repeat((optional(a, "times") ?: 1.0).roundToInt().coerceIn(1, 50)) { if (view.canUndo) done(session.undo()) }
             "redo" -> repeat((optional(a, "times") ?: 1.0).roundToInt().coerceIn(1, 50)) { if (view.canRedo) done(session.redo()) }
+            "motion" -> motion(a)
+            "photos" -> photos(a)
             "openTool" -> {
                 val tool = a.optString("tool")
                 if (tool !in AI_TOOLS) refuse(AiText.t("no tool named $tool", "aucun outil nommé $tool"))
@@ -214,6 +221,66 @@ class AiRunner(
                 optional(a, "fps")?.roundToInt()?.coerceIn(24, 60),
             )
             else -> refuse(AiText.t("unknown action", "action inconnue"))
+        }
+    }
+
+    // ── Animations ──
+
+    private fun motion(a: JSONObject) {
+        val words = a.optString("brief").trim().ifEmpty { refuse(AiText.t("nothing to show was said", "rien à montrer n'a été dit")) }
+        if (motions.size >= 3) refuse(AiText.t("three animations at a time at most", "trois animations à la fois au plus"))
+        val replaces = LinkedHashSet<String>()
+        val old = if (a.has("clip") && !a.isNull("clip")) {
+            val c = one(a)
+            replaces += c.id
+            keptMotion(c.path) ?: refuse(AiText.t("this clip is not an animation", "ce clip n'est pas une animation"))
+        } else {
+            null
+        }
+        if (a.has("replace") && !a.isNull("replace")) clips(JSONObject().put("clip", a.get("replace"))).mapTo(replaces) { it.id }
+        val pictures = when {
+            old != null -> old.pictures
+            !a.has("media") || a.isNull("media") -> emptyList()
+            else -> clips(JSONObject().put("clip", a.get("media"))).filter { it.kind == "image" }.distinctBy { it.path }.take(30)
+                .map { AiPicture(it.name, it.path, it.mediaWidth.toInt(), it.mediaHeight.toInt()) }
+                .ifEmpty { refuse(AiText.t("no photo to use", "aucune photo à utiliser")) }
+        }
+        val (width, height) = motionSize(view.width.toInt(), view.height.toInt())
+        val seconds = (optional(a, "duration") ?: old?.seconds ?: 8.0).coerceIn(0.5, MOTION_LONGEST)
+        motions += AiMotion(AiBrief(words.take(4000), width, height, seconds, pictures, old?.script), replaces.toList())
+    }
+
+    /** Photos to have made in another app, before the animation they are for. */
+    private fun photos(a: JSONObject) {
+        val list = a.optJSONArray("photos") ?: JSONArray()
+        val shots = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .map { AiShot(it.optString("name").trim().take(80), it.optString("prompt").trim().take(3000)) }
+            .filter { it.prompt.isNotEmpty() }.take(MOST_SHOTS)
+            .ifEmpty { refuse(AiText.t("no photo to make was said", "aucune photo à créer n'a été dite")) }
+        val given = JSONObject().put("clip", if (a.has("media") && !a.isNull("media")) a.get("media") else "all")
+        val own = runCatching { clips(given) }.getOrDefault(emptyList()).filter { it.kind == "image" }
+        // the animation is checked now, and made once the photos are there
+        val later = JSONObject(a.toString()).apply { remove("media"); remove("clip") }
+        // their photo was only put there to show what it is of
+        if (!later.has("replace") && (own.size == 1 || own.isNotEmpty() && a.has("media") && a.opt("media") != "all")) later.put("replace", JSONArray(own.map { it.id }))
+        motion(later)
+        wanted = AiWanted(shots, own.firstOrNull()?.path, motions.removeAt(motions.lastIndex))
+    }
+
+    /** Puts an animation's video in place of the clips it replaces, or at the end of the main track. */
+    fun land(file: File, name: String, motion: AiMotion) {
+        val there = view.rows.flatMap { it.clips }.filter { it.id in motion.replaces }
+        val at = mainClips().firstOrNull { it.id in motion.replaces }?.startUs ?: view.durationUs
+        val (width, height) = view.width to view.height
+        done(session.addToMain(listOf(session.import(file.path).id), at))
+        val made = view.createdId
+        // the first clip of an empty timeline gives it its own frame
+        if (view.width != width || view.height != height) done(session.setCanvas(width, height))
+        if (there.isNotEmpty()) done(session.delete(there.map { it.id }))
+        if (made.isNotEmpty()) {
+            if (name.isNotEmpty()) command(JSONObject().put("op", "updateClip").put("clipId", made).put("patch", JSONObject().put("name", name)))
+            selected = made
+            clip(made)?.let { ui += AiUi.Seek(it.startUs) }
         }
     }
 

@@ -19,6 +19,8 @@ class AiCatalog(
     val sounds: List<String>,
 ) {
     companion object {
+        /** Nothing, for edits that name none of it. */
+        val EMPTY = AiCatalog(emptyList(), emptyList(), emptyList(), emptyList(), null, emptyList())
         private val CLEANERS = setOf("concat.denoise", "concat.enhance-voice")
 
         fun of(packages: (String) -> List<PackageInfo>, sounds: List<String>): AiCatalog {
@@ -52,6 +54,7 @@ fun describe(view: TimelineView, playhead: Long, selected: String?): JSONObject 
         index?.let { put("position", it + 1) }
         put("kind", c.kind)
         if (c.text.isNotEmpty()) put("text", c.text.take(120)) else put("name", c.name.take(40))
+        if (isMotion(c.path)) put("animation", true)
         put("start", sec(c.startUs))
         put("end", sec(c.startUs + c.durationUs))
         if (c.speed != 1.0) put("speed", round(c.speed))
@@ -136,6 +139,9 @@ sound: name, at             one of the sound effects below
 ratio: ratio                "9:16" TikTok, Reels, Shorts; "16:9" YouTube; "1:1"; "4:5"; "3:4"; "21:9"
 background: kind, color?, level?      behind clips that do not fill the frame: "blur" (level 1 to 4), "color", "none"
 toOverlay: clip, as?        toMain: clip, as?
+motion: brief, duration, media?, replace?      makes an animation - motion design drawn by code: animated titles, intros, logos in words, promos, counters, photos in movement - and puts it at the end of the main track. brief says all of it for the designer, who sees only that: subject, mood, colours, each text to show word for word, the beats in order. media: the photos to use, "all" or ids of photo clips. replace: the clips it takes the place of; when it is made from the photos on the main track, those photos
+motion: clip, brief, duration?      changes an animation made before (a clip with "animation": true); brief says only what to change
+photos: photos [{name, prompt}], brief, duration, media?, replace?      photos to have made first, then the animation out of them (see below). media: their own photo to join, by clip id; it is replaced by the animation
 seek: at     select: clip     play     pause
 undo: times?     redo: times?
 openTool: tool, clip?       opens a tool for the user to finish by hand: ${AI_TOOLS.joinToString(", ")}
@@ -143,7 +149,11 @@ export: resolution?, fps?   opens the export sheet, set (480, 720, 1080, 1440, 2
 
 For automatic subtitles from speech, background removal, stickers, music and stabilizing, use openTool. You see the list of clips, not their pictures or sound: do not claim to know what they show. Files are added with the photo button beside the user's words, or the + on the timeline: with none there, ask for them.
 
-Making a video, a spot or an ad out of photos: share the length asked for evenly between them with trim (10 seconds and 4 photos: 2.5 each), set the ratio if one is asked for, frame them "fill", add a transition on every cut and a slow zoom, and a short title from the user's own words. For music, say it is added by hand with the music tool. Never invent a price, a phone number or a promise.
+Animations: use motion when the user asks for an animation, motion design, an animated spot, intro, title or logo, or for something to be created rather than cut; one motion for a whole spot, not one a beat, and the ratio set before it. It takes a minute or more and is done after your answer, so say that you are making it, not that it is done. It draws; it does not film: when asked for realistic scenes, people or places that no photo shows, like Sora or Veo, say in "reply" that this cannot be made here and offer an animation.
+
+Photos to ask for: an animation moves what its photos show and invents nothing real. When what is wanted needs moments or places no photo of theirs shows - a bottle that opens, water poured, a product worn, a beach around it - use photos, not motion: the app then takes the person through making each one in Gemini or ChatGPT, brings every picture in by itself, and makes the animation once they are all there. 4 to 8 photos, in order. They are the successive moments of ONE scene, so every prompt is complete by itself and in the user's language, repeats the same framing, camera, place, light and ratio, says to keep exactly the product of the joined photo, asks for a realistic photograph with no text, and changes only what that moment changes; from the second on it also says to start from the picture just made. brief says how the whole should move and any words to show. Say in "reply", in a sentence or two, what the photos are for and that the steps are shown below. If you do not know what their photo shows, ask that first, with no actions. When they say they would rather have it drawn, or without photos, use motion at once.
+
+Making a video, a spot or an ad out of photos, when no animation is asked for: share the length asked for evenly between them with trim (10 seconds and 4 photos: 2.5 each), set the ratio if one is asked for, frame them "fill", add a transition on every cut and a slow zoom, and a short title from the user's own words. For music, say it is added by hand with the music tool. Never invent a price, a phone number or a promise.
 
 Filters: ${ids(c.filters)}
 Effects: ${ids(c.effects)}

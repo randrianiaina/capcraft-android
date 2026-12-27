@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,9 +67,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.artcraftandroid.capcraft.ai.AiAssistant
 import io.github.artcraftandroid.capcraft.ai.AiClient
 import io.github.artcraftandroid.capcraft.ai.AiConfig
 import io.github.artcraftandroid.capcraft.ai.AiException
+import io.github.artcraftandroid.capcraft.ai.AiGathering
+import io.github.artcraftandroid.capcraft.ai.AiGenerator
 import io.github.artcraftandroid.capcraft.ai.AiMessage
 import io.github.artcraftandroid.capcraft.ai.AiModel
 import io.github.artcraftandroid.capcraft.ai.AiProvider
@@ -76,6 +84,8 @@ import io.github.artcraftandroid.capcraft.ai.AiText
 import io.github.artcraftandroid.capcraft.ai.AiTurn
 import io.github.artcraftandroid.capcraft.ai.AiVoice
 import io.github.artcraftandroid.capcraft.ai.baseAddress
+import io.github.artcraftandroid.capcraft.ai.picturesPermission
+import io.github.artcraftandroid.capcraft.ai.seesPictures
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
@@ -85,6 +95,7 @@ import io.github.artcraftandroid.capcraft.ui.common.MediaPick
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -105,8 +116,24 @@ fun AssistantPanel(vm: EditorViewModel) {
     val keyboard = LocalSoftwareKeyboardController.current
     val list = rememberLazyListState()
     DisposableEffect(Unit) { onDispose { voice.stop() } }
-    LaunchedEffect(ai.messages.size, ai.working) {
-        val last = ai.messages.size - 1 + if (ai.working) 1 else 0
+    // an animation takes a minute or more, and a phone gone to sleep would not finish it
+    val screen = LocalView.current
+    DisposableEffect(ai.making) {
+        screen.keepScreenOn = ai.making
+        onDispose { screen.keepScreenOn = false }
+    }
+    // back from the other app, what it saved comes in
+    val life = LocalLifecycleOwner.current
+    LaunchedEffect(ai.gathering != null) {
+        if (ai.gathering != null) life.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                if (!ai.working && seesPictures(context)) ai.lookForPhotos()
+                delay(1500)
+            }
+        }
+    }
+    LaunchedEffect(ai.messages.size, ai.working, ai.gathering?.there) {
+        val last = ai.messages.size - 1 + (if (ai.working) 1 else 0) + if (ai.gathering != null) 1 else 0
         if (last >= 0) list.animateScrollToItem(last)
     }
 
@@ -149,7 +176,7 @@ fun AssistantPanel(vm: EditorViewModel) {
             }
         },
     ) {
-        if (ai.messages.isEmpty() && !ai.working) {
+        if (ai.messages.isEmpty() && !ai.working && ai.gathering == null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(if (ready) AiText.intro else AiText.introKey, style = Type.Body.copy(color = Palette.DockText, lineHeight = 20.sp))
                 Spacer(Modifier.height(12.dp))
@@ -158,19 +185,20 @@ fun AssistantPanel(vm: EditorViewModel) {
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), state = list) {
                 itemsIndexed(ai.messages) { _, m -> Line(m, canUndo = ai.canUndo(m)) { ai.undo(m) } }
+                ai.gathering?.let { g -> item { Shots(ai, g) } }
                 if (ai.working) {
                     item {
                         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(16.dp), color = Palette.Accent, strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(AiText.working, style = Type.Small.copy(fontSize = 13.sp))
+                            Text(if (ai.making) AiText.making(ai.share) else AiText.working, style = Type.Small.copy(fontSize = 13.sp))
                         }
                     }
                 }
             }
         }
         // things to ask, until the first is
-        if (ready && ai.messages.isEmpty()) {
+        if (ready && ai.messages.isEmpty() && ai.gathering == null) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -236,7 +264,8 @@ fun AssistantPanel(vm: EditorViewModel) {
 @Composable
 private fun Line(m: AiMessage, canUndo: Boolean, onUndo: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalAlignment = if (m.user) Alignment.End else Alignment.Start) {
-        if (m.text.isNotBlank()) {
+        // held, its words can be copied: a prompt to take to an image generator, most of all
+        if (m.text.isNotBlank()) SelectionContainer {
             Text(
                 m.text,
                 style = Type.Body.copy(lineHeight = 19.sp, color = if (m.user) Palette.OnAccent else Palette.Text),
@@ -246,11 +275,14 @@ private fun Line(m: AiMessage, canUndo: Boolean, onUndo: () -> Unit) {
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
-        val done = m.steps.count { it.error == null }
-        if (done > 0) {
+        // an animation is made after the edits are, and says so itself
+        val done = m.steps.count { it.error == null && it.op != "motion" && it.op != "photos" }
+        if (done > 0 || canUndo) {
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Glyph(LucideIcons.Check, Palette.Accent, size = 14.dp)
-                Text(AiText.made(done), style = Type.Small, modifier = Modifier.padding(start = 5.dp, top = 6.dp, bottom = 6.dp))
+                if (done > 0) {
+                    Glyph(LucideIcons.Check, Palette.Accent, size = 14.dp)
+                    Text(AiText.made(done), style = Type.Small, modifier = Modifier.padding(start = 5.dp, top = 6.dp, bottom = 6.dp))
+                }
                 if (canUndo) {
                     Text(
                         AiText.undo,
@@ -263,6 +295,54 @@ private fun Line(m: AiMessage, canUndo: Boolean, onUndo: () -> Unit) {
         m.steps.filter { it.error != null }.take(4).forEach {
             Text(AiText.failed(it.op, it.error.orEmpty()), style = Type.Small.copy(color = Color(0xFFFF8A8B)), modifier = Modifier.padding(start = 4.dp, top = 3.dp))
         }
+    }
+}
+
+/** The photos an animation waits for: made in another app, brought in as they are saved. */
+@Composable
+private fun Shots(ai: AiAssistant, g: AiGathering) {
+    val context = LocalContext.current
+    var going by remember { mutableStateOf<AiGenerator?>(null) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        going?.let(ai::openIn)
+        going = null
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Raised).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${AiText.shots}  ${g.there}/${g.wanted.shots.size}", style = Type.Body, modifier = Modifier.weight(1f))
+            Text(AiText.shotsDrop, style = Type.Small, modifier = Modifier.clickable(enabled = !ai.working) { ai.dropPhotos() }.padding(8.dp))
+        }
+        g.wanted.shots.forEachIndexed { i, shot ->
+            val there = g.got[i] != null
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(if (there) LucideIcons.Check else LucideIcons.ImagePlus, if (there || i == g.now) Palette.Accent else Palette.TextSecondary, size = 15.dp)
+                Text(
+                    "${i + 1}. ${shot.name}",
+                    style = Type.Small.copy(fontSize = 13.sp, color = if (i == g.now) Palette.Text else Palette.TextSecondary),
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+                if (there) Text(AiText.shotAgain, style = Type.Small.copy(color = Palette.Accent), modifier = Modifier.clickable(enabled = !ai.working) { ai.photoAgain(i) }.padding(horizontal = 8.dp, vertical = 5.dp))
+            }
+        }
+        Text(ai.hint.ifEmpty { AiText.shotsIntro }, style = Type.Small.copy(lineHeight = 17.sp, color = if (ai.hint.isEmpty()) Palette.TextSecondary else Palette.Accent))
+        if (g.now != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AiGenerator.entries.forEach { generator ->
+                    Pill(generator.label, strong = generator == AiGenerator.GEMINI) {
+                        if (seesPictures(context)) ai.openIn(generator) else { going = generator; ask.launch(picturesPermission()) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(AiText.shotCopy) { ai.copyPrompt() }
+                Pill(AiText.shotsPick) { MediaPick.open(MediaKinds.IMAGE, multiple = true) { uris -> ai.choosePhotos(uris) } }
+            }
+        }
+        if (g.there > 0) Pill(AiText.shotsMake, strong = g.now == null) { ai.makeOfPhotos() }
     }
 }
 

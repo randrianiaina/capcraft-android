@@ -29,9 +29,9 @@ object AiText {
     )
     val examples
         get() = if (french) {
-            listOf("Fais un spot de 10 secondes avec mes photos", "Coupe ici et supprime la suite", "Mets un titre jaune au début", "Ajoute des fondus entre les clips", "Passe en 9:16 avec fond flou", "Enlève les silences", "Accélère ce clip 2x")
+            listOf("Fais un spot de 10 secondes avec mes photos", "Crée un spot animé de 10 secondes avec ma photo", "Coupe ici et supprime la suite", "Mets un titre jaune au début", "Ajoute des fondus entre les clips", "Passe en 9:16 avec fond flou", "Enlève les silences", "Accélère ce clip 2x")
         } else {
-            listOf("Make a 10-second spot from my photos", "Cut here and delete the rest", "Add a yellow title at the start", "Dissolve between all clips", "Make it 9:16 with a blurred background", "Remove the silences", "Speed this clip up 2x")
+            listOf("Make a 10-second spot from my photos", "Make a 10-second animated ad with my photo", "Cut here and delete the rest", "Add a yellow title at the start", "Dissolve between all clips", "Make it 9:16 with a blurred background", "Remove the silences", "Speed this clip up 2x")
         }
 
     fun made(n: Int) = t(if (n == 1) "1 edit made" else "$n edits made", if (n == 1) "1 modification faite" else "$n modifications faites")
@@ -47,7 +47,7 @@ object AiText {
         "animate" to "animation", "transform" to "position", "frame" to "cadrage", "flip" to "miroir",
         "opacity" to "opacité", "text" to "texte", "editText" to "texte", "captions" to "sous-titres",
         "sound" to "effet sonore", "ratio" to "format", "background" to "arrière-plan", "toOverlay" to "mettre en incrustation",
-        "toMain" to "mettre sur la piste principale", "openTool" to "ouvrir un outil",
+        "toMain" to "mettre sur la piste principale", "openTool" to "ouvrir un outil", "motion" to "animation", "photos" to "photos à créer",
     )
 
     val service get() = t("Service", "Service")
@@ -82,7 +82,40 @@ object AiText {
     val voiceLanguage get() = t("The phone cannot recognise this language. Change it in the settings.", "Le téléphone ne reconnaît pas cette langue. Changez-la dans les réglages.")
     val voiceFailed get() = t("Speech recognition failed. Try again.", "La reconnaissance vocale a échoué. Réessayez.")
 
+    /** What the assistant is at while it makes an animation; [share] is what is filmed of it. */
+    fun making(share: Float) =
+        if (share <= 0f) t("Designing the animation…", "Création de l'animation…")
+        else t("Drawing the animation: ${(share * 100).toInt()}%", "Rendu de l'animation : ${(share * 100).toInt()} %")
+    val made get() = t("The animation is on the timeline. Tell me what to change: colours, texts, pace.", "L'animation est sur la timeline. Dites-moi quoi changer : les couleurs, les textes, le rythme.")
+    val shots get() = t("Photos to make", "Photos à créer")
+    val shotsIntro get() = t(
+        "Open Gemini or ChatGPT: your photo and the text go along. Send, save the picture on the phone, then come back here: I bring it in by myself.",
+        "Ouvrez Gemini ou ChatGPT : votre photo et le texte partent avec. Envoyez, enregistrez l'image sur le téléphone, puis revenez ici : je l'importe tout seul.",
+    )
+    fun shotSent(number: Int) = t(
+        "Text $number is copied too: paste it if it is missing. Save the picture, then come back here.",
+        "Le texte $number est aussi copié : collez-le s'il manque. Enregistrez l'image, puis revenez ici.",
+    )
+    val shotsBlind get() = t(
+        "I may not see your pictures: allow access to photos, or choose the picture yourself.",
+        "Je ne vois pas vos images : autorisez l'accès aux photos, ou choisissez l'image vous-même.",
+    )
+    val shotsPick get() = t("Choose the picture", "Choisir l'image")
+    val shotCopy get() = t("Copy the text", "Copier le texte")
+    val shotAgain get() = t("Redo", "Refaire")
+    val shotsMake get() = t("Make it with these photos", "Créer avec ces photos")
+    val shotsDrop get() = t("Give up", "Abandonner")
+    val shotsThere get() = t("The photos are here. I am making the animation.", "Les photos sont là. Je crée l'animation.")
+    val shotUnread get() = t("That picture could not be opened. Save it again.", "Cette image ne s'ouvre pas. Enregistrez-la à nouveau.")
+    val stopped get() = t("Animation stopped.", "Animation arrêtée.")
+
     fun problem(e: Throwable): String {
+        if (e is AiHalt) return when (e.reason) {
+            AiHalt.Reason.SCRIPT -> t("The model wrote an animation that does not run. Try again, or choose a stronger model in the settings.", "Le modèle a écrit une animation qui ne fonctionne pas. Réessayez, ou choisissez un modèle plus puissant dans les réglages.") + "\n" + e.detail.take(160)
+            AiHalt.Reason.PICTURE -> t("This photo cannot be opened: ${e.detail}", "Impossible d'ouvrir cette photo : ${e.detail}")
+            AiHalt.Reason.WEBVIEW -> t("Animations need an up-to-date Android System WebView. Update it in the Play Store, then try again.", "Les animations demandent « Android System WebView » à jour. Mettez-le à jour dans le Play Store, puis réessayez.")
+            AiHalt.Reason.PHONE -> t("The phone could not make the animation. Close other apps and try again, or ask for a shorter one.", "Le téléphone n'a pas pu créer l'animation. Fermez d'autres applications et réessayez, ou demandez-la plus courte.") + "\n" + e.detail.take(160)
+        }
         if (e !is AiException) return t("Something went wrong. Try again.", "Un problème est survenu. Réessayez.")
         val detail = if (e.detail.isBlank()) "" else "\n${e.detail}"
         return when (e.reason) {

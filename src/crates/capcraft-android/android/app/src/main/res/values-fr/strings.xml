@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_label">Modifier dans CapCraft</string>
+    <string name="hand_label">CapCraft : photos avec Gemini</string>
+    <string name="hand_summary">Envoie les demandes de photos dans Gemini et enregistre les images</string>
+    <string name="hand_description">Pendant une liste de photos à créer, et seulement si vous l\'avez demandé dans CapCraft, ce service écrit le texte dans Gemini, touche « Envoyer », puis enregistre l\'image. Il ne lit que l\'écran de Gemini, n\'envoie rien de ce qu\'il lit et ne fait rien le reste du temps. Un bouton Stop reste affiché.</string>
+</resources>

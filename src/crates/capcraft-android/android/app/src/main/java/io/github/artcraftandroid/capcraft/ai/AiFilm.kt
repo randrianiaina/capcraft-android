@@ -50,7 +50,7 @@ class AiFilm(private val context: Context) {
             good = true
         } finally {
             movie.close()
-            if (!good) target.delete()
+            if (!good) listOf(target, musicOf(target), linesOf(target)).forEach { it.delete() }
         }
     }
 
@@ -60,7 +60,7 @@ class AiFilm(private val context: Context) {
         if (version != null && version < OLDEST) throw AiHalt(AiHalt.Reason.WEBVIEW, "WebView $version")
         val web = runCatching { WebView(context) }.getOrElse { throw AiHalt(AiHalt.Reason.WEBVIEW) }
         val end = CompletableDeferred<Unit>()
-        val phone = Phone(movie, end)
+        val phone = Phone(movie, end, movie.target)
         val watch = launch {
             while (true) {
                 delay(1000)
@@ -94,7 +94,7 @@ class AiFilm(private val context: Context) {
     }
 
     /** What the page tells the app, on a thread of the WebView's own. */
-    private class Phone(private val movie: Movie, private val end: CompletableDeferred<Unit>) {
+    private class Phone(private val movie: Movie, private val end: CompletableDeferred<Unit>, private val target: File) {
         @Volatile var heard = SystemClock.elapsedRealtime()
             private set
         @Volatile private var stopped = false
@@ -109,6 +109,19 @@ class AiFilm(private val context: Context) {
             return runCatching { movie.add(Base64.decode(data.substring(data.indexOf(',') + 1), Base64.DEFAULT)) }
                 .onFailure { end.completeExceptionally(halt(it)) }.isSuccess
                 .also { heard = SystemClock.elapsedRealtime() }
+        }
+
+        /** A piece of the sound, a WAV file in base64; one that cannot be kept leaves the film silent. */
+        @JavascriptInterface
+        fun sound(piece: String, first: Boolean) {
+            if (stopped || !end.isActive) return
+            heard = SystemClock.elapsedRealtime()
+            runCatching { java.io.FileOutputStream(musicOf(target), !first).use { it.write(Base64.decode(piece, Base64.DEFAULT)) } }.onFailure { musicOf(target).delete() }
+        }
+
+        @JavascriptInterface
+        fun voice(lines: String) {
+            if (!stopped && end.isActive) runCatching { linesOf(target).writeText(lines.take(20_000)) }
         }
 
         @JavascriptInterface
@@ -138,7 +151,7 @@ class AiFilm(private val context: Context) {
             val js = "text/javascript"
             return when {
                 asked == "" -> answer("text/html", PAGE.toByteArray())
-                asked == "kit.js" || asked == "run.js" -> answer(js, context.assets.open("motion/$asked").use { it.readBytes() })
+                asked == "kit.js" || asked == "sound.js" || asked == "run.js" -> answer(js, context.assets.open("motion/$asked").use { it.readBytes() })
                 asked == "start.js" -> answer(js, start.toByteArray())
                 asked == "scene.js" -> answer(js, code.toByteArray())
                 asked == "go.js" -> answer(js, "shoot(FILM);".toByteArray())
@@ -166,7 +179,7 @@ class AiFilm(private val context: Context) {
     }
 
     /** The MP4 being made. */
-    private class Movie(target: File, private val whole: Encoding, private val frames: Int, private val step: (Float) -> Unit) {
+    private class Movie(val target: File, private val whole: Encoding, private val frames: Int, private val step: (Float) -> Unit) {
         private val codec = MediaCodec.createByCodecName(whole.codec)
         private val muxer: MediaMuxer
         private val info = MediaCodec.BufferInfo()
@@ -278,7 +291,7 @@ class AiFilm(private val context: Context) {
         private const val STUCK = 60_000L
         /** An address that exists nowhere: every request to it is answered by [Stage]. */
         private const val HOME = "https://film.invalid/"
-        private const val PAGE = "<!doctype html><meta charset=utf-8><title>film</title><script src=kit.js></script><script src=run.js></script>" +
+        private const val PAGE = "<!doctype html><meta charset=utf-8><title>film</title><script src=kit.js></script><script src=sound.js></script><script src=run.js></script>" +
             "<script src=start.js></script><script src=scene.js></script><script src=go.js></script>"
         private val HEADERS = mapOf(
             "Content-Security-Policy" to "default-src 'none'; script-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'",
@@ -347,6 +360,17 @@ const FILM = {
     await new Promise(on => { const c = new MessageChannel(); c.port1.onmessage = on; c.port2.postMessage(0); });
     if (!phone.frame(canvas.toDataURL('image/jpeg', 0.95))) throw new Error('stopped');
   },
+  async sound(wav) {
+    const size = 393216; // a multiple of three, for each piece to stand by itself
+    for (let at = 0; at < wav.length; at += size) {
+      const piece = wav.subarray(at, at + size);
+      let text = '';
+      for (let i = 0; i < piece.length; i += 8192) text += String.fromCharCode.apply(null, piece.subarray(i, i + 8192));
+      phone.sound(btoa(text), at === 0);
+      await new Promise(on => setTimeout(on, 0));
+    }
+  },
+  async voice(lines) { phone.voice(lines); },
   done() { phone.done(); },
   failed(why) { phone.failed(why); },
 };

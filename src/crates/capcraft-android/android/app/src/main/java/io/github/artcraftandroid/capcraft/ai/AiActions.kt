@@ -68,6 +68,9 @@ class AiRunner(
     /** The photos to have made first. */
     var wanted: AiWanted? = null
         private set
+    /** A realistic video, whose price the user has to press. */
+    var priced: AiFilmAsk? = null
+        private set
     private val named = HashMap<String, String>()
     /** The clips made to cover the frame, to cover the next one too. */
     private val covering = HashSet<String>()
@@ -210,6 +213,7 @@ class AiRunner(
             "redo" -> repeat((optional(a, "times") ?: 1.0).roundToInt().coerceIn(1, 50)) { if (view.canRedo) done(session.redo()) }
             "motion" -> motion(a)
             "photos" -> photos(a)
+            "video" -> video(a)
             "openTool" -> {
                 val tool = a.optString("tool")
                 if (tool !in AI_TOOLS) refuse(AiText.t("no tool named $tool", "aucun outil nommé $tool"))
@@ -238,6 +242,7 @@ class AiRunner(
             null
         }
         if (a.has("replace") && !a.isNull("replace")) clips(JSONObject().put("clip", a.get("replace"))).mapTo(replaces) { it.id }
+        replaces += soundsOfFilms(replaces)
         val pictures = when {
             old != null -> old.pictures
             !a.has("media") || a.isNull("media") -> emptyList()
@@ -248,6 +253,26 @@ class AiRunner(
         val (width, height) = motionSize(view.width.toInt(), view.height.toInt())
         val seconds = (optional(a, "duration") ?: old?.seconds ?: 8.0).coerceIn(0.5, MOTION_LONGEST)
         motions += AiMotion(AiBrief(words.take(4000), width, height, seconds, pictures, old?.script), replaces.toList())
+    }
+
+    /** The sounds made with those of [clips] that are animations: they go when the picture goes. */
+    private fun soundsOfFilms(clips: Collection<String>): List<String> {
+        val all = view.rows.flatMap { it.clips }
+        val films = all.filter { it.id in clips && isMotion(it.path) }.map { it.path }
+        return all.filter { c -> films.any { soundsWith(c.path, it) } }.map { it.id }
+    }
+
+    /** A realistic video: nothing is sent before the user has seen what it costs. */
+    private fun video(a: JSONObject) {
+        val prompt = a.optString("prompt").trim().take(3000).ifEmpty { refuse(AiText.t("nothing to film was said", "rien à filmer n'a été dit")) }
+        val given = JSONObject().put("clip", if (a.has("media") && !a.isNull("media")) a.get("media") else "all")
+        val own = runCatching { clips(given) }.getOrDefault(emptyList()).filter { it.kind == "image" }
+        val later = JSONObject(a.toString()).apply { remove("media"); remove("clip"); put("brief", prompt) }
+        if (!later.has("replace") && own.size == 1) later.put("replace", JSONArray(own.map { it.id }))
+        motion(later)
+        val made = motions.removeAt(motions.lastIndex)
+        val seconds = filmLength(made.brief.seconds)
+        priced = AiFilmAsk(prompt, seconds, own.firstOrNull()?.path, made.copy(brief = made.brief.copy(seconds = seconds.toDouble())))
     }
 
     /** Photos to have made in another app, before the animation they are for. */
@@ -268,7 +293,7 @@ class AiRunner(
     }
 
     /** Puts an animation's video in place of the clips it replaces, or at the end of the main track. */
-    fun land(file: File, name: String, motion: AiMotion) {
+    fun land(file: File, name: String, motion: AiMotion, sounds: List<AiSound> = emptyList()) {
         val there = view.rows.flatMap { it.clips }.filter { it.id in motion.replaces }
         val at = mainClips().firstOrNull { it.id in motion.replaces }?.startUs ?: view.durationUs
         val (width, height) = view.width to view.height
@@ -279,6 +304,12 @@ class AiRunner(
         if (there.isNotEmpty()) done(session.delete(there.map { it.id }))
         if (made.isNotEmpty()) {
             if (name.isNotEmpty()) command(JSONObject().put("op", "updateClip").put("clipId", made).put("patch", JSONObject().put("name", name)))
+            val start = clip(made)?.startUs ?: at
+            sounds.forEachIndexed { n, sound ->
+                done(session.addAudio(session.importSound(sound.file.path).id, start + (sound.at * 1_000_000).toLong()))
+                val called = if (sound.at == 0.0 && n == 0) AiText.t("Animation sound", "Son de l'animation") else AiText.t("Voice", "Voix") + " $n"
+                if (view.createdId.isNotEmpty()) command(JSONObject().put("op", "updateClip").put("clipId", view.createdId).put("patch", JSONObject().put("name", called)))
+            }
             selected = made
             clip(made)?.let { ui += AiUi.Seek(it.startUs) }
         }

@@ -54,6 +54,20 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
     /** What to do now about them. */
     var hint by mutableStateOf("")
         private set
+    /** The service found something wrong with a photo: the user decides when to go on. */
+    private var doubt = false
+    /** The advert being filled in, and its words. */
+    var template by mutableStateOf<Pair<AiTemplate, AiTemplateWords>?>(null)
+    /** A realistic video waiting for its price to be pressed, the prices, and why there is none yet. */
+    var priced by mutableStateOf<AiFilmAsk?>(null)
+        private set
+    var offers by mutableStateOf<List<AiOffer>>(emptyList())
+        private set
+    var priceNote by mutableStateOf("")
+        private set
+    /** Whether a model films, which tells no share. */
+    var filming by mutableStateOf(false)
+        private set
     private var looking = false
     private var job: Job? = null
     private var catalog: AiCatalog? = null
@@ -63,6 +77,13 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         scope.launch {
             val kept = withContext(Threads.thumbnails) { runCatching { AiGathering.of(waiting().readText()) }.getOrNull() }
             if (gathering == null) gathering = kept
+            // a video paid for, and the app closed before it came
+            val paid = withContext(Threads.thumbnails) { settings.config(AiProvider.OPENROUTER).takeIf { it.key.isNotBlank() }?.let { c -> AiVideo(c, File(mediaFolder(vm.path))).let { v -> v.waiting()?.let { v to it } } } }
+            while (paid != null && vm.session == null) kotlinx.coroutines.delay(500)
+            if (paid != null && !working) {
+                messages += AiMessage(user = false, text = AiText.videoFound)
+                film(AiMotion(AiBrief("", 0, 0, 0.0))) { paid.first.fetch(paid.second) }
+            }
         }
     }
 
@@ -73,10 +94,10 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         withContext(Threads.thumbnails) { runCatching { if (next == null) waiting().delete() else waiting().writeText(next.toJson()) } }
     }
 
-    fun dropPhotos() { hint = ""; scope.launch { gather(null) } }
+    fun dropPhotos() { Hand.over(); hint = ""; scope.launch { gather(null) } }
 
     /** Has the photo at [at] made again. */
-    fun photoAgain(at: Int) { val g = gathering ?: return; hint = ""; scope.launch { gather(g.without(at)) } }
+    fun photoAgain(at: Int) { val g = gathering ?: return; hint = ""; doubt = false; scope.launch { gather(g.without(at)) } }
 
     fun copyPrompt() {
         val g = gathering ?: return
@@ -93,6 +114,11 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         scope.launch {
             val joined = g.joined?.let(::File)
             runCatching { openGenerator(vm.getApplication(), generator, g.wanted.shots[at].prompt, joined?.takeIf { it.exists() }) }
+                .onSuccess {
+                    if (generator == AiGenerator.GEMINI && Hand.on(vm.getApplication()) && seesPictures(vm.getApplication())) {
+                        Hand.begin(HandTask(g.wanted.shots[at].prompt, g.since, g.taken))
+                    }
+                }
                 .onFailure { vm.message = AiText.problem(it) }
         }
     }
@@ -122,15 +148,38 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
                     }.getOrNull()
                 }
                 ids.getOrNull(i)?.let { g = g.copy(taken = g.taken + it) }
+                val last = g.got.lastOrNull { it != null }?.path
+                val same = picture != null && last != null && withContext(Threads.thumbnails) { sameFile(File(last), picture.first) }
                 if (picture == null) hint = AiText.shotUnread
-                else { g = g.with(picture.first.path, picture.second.first, picture.second.second); hint = "" }
+                else if (same) { picture.first.delete(); hint = AiText.shotSame; Hand.over() }
+                else {
+                    val at = g.now ?: break
+                    val before = g.got.take(at).lastOrNull { it != null }?.path ?: g.wanted.reference
+                    g = g.with(picture.first.path, picture.second.first, picture.second.second)
+                    hint = ""
+                    val config = withContext(Threads.thumbnails) { settings.config() }
+                    if (config.sees && config.ready) {
+                        gather(g)
+                        hint = AiText.shotChecking(at + 1)
+                        // a help, never in the way: no answer is nothing wrong
+                        val wrong = withContext(Threads.thumbnails) { runCatching { whatIsWrong(AiClient(config), g.wanted.shots[at], before, picture.first.path) }.getOrNull() }
+                        if (gathering == null) return
+                        hint = wrong?.let { doubt = true; AiText.shotDoubt(at + 1, it) }.orEmpty()
+                    }
+                }
             }
             if (gathering == null) return
             gather(g)
         } finally {
             looking = false
         }
-        if (g.now == null) makeOfPhotos()
+        if (doubt) {
+            // the user looks first, and the helper waits with them
+            Hand.over()
+            if (g.now == null) hint = listOf(hint, AiText.shotsReady).filter { it.isNotEmpty() }.joinToString("\n")
+        } else if (g.now == null) makeOfPhotos()
+        // the helper goes on with the next one, as long as it did this one
+        else if (Hand.takeDone()) openIn(AiGenerator.GEMINI)
     }
 
     /** Makes the animation of the photos there are. */
@@ -139,6 +188,7 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         if (working || g.there == 0 || vm.session == null) return
         vm.stop()
         hint = ""
+        doubt = false
         gathering = null
         messages += AiMessage(user = false, text = AiText.shotsThere)
         val words = messages.lastOrNull { it.user }?.text.orEmpty()
@@ -164,10 +214,84 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         }
     }
 
+    /** Makes the advert being filled in: no service is asked. */
+    fun makeTemplate() {
+        val (which, words) = template ?: return
+        val now = vm.timeline ?: return
+        if (working || words.name.isBlank() || vm.session == null) return
+        vm.stop()
+        template = null
+        messages += AiMessage(user = true, text = AiText.templateAsked(words.name.trim()))
+        val clips = now.rows.flatMap { it.clips }
+        val photos = clips.filter { it.kind == "image" }.distinctBy { it.path }.take(4)
+        // photos put there for it make way for it; in a montage it goes at the end
+        val replaces = if (clips.any { it.kind == "video" }) emptyList() else photos.map { it.id }
+        val (width, height) = motionSize(now.width.toInt(), now.height.toInt())
+        run {
+            val code = withContext(Threads.thumbnails) { vm.getApplication<android.app.Application>().assets.open("motion/templates/${which.file}.js").use { it.readBytes().decodeToString() } }
+            val pictures = photos.map { AiPicture(it.name, it.path, it.mediaWidth.toInt(), it.mediaHeight.toInt()) }
+            make(AiMotion(AiBrief("", width, height, TEMPLATE_SECONDS, pictures, templateScript(code, words, AiText.french)), replaces), "")
+        }
+    }
+
+    /** Asks what a video costs, and shows it: nothing is bought here. */
+    private fun price(ask: AiFilmAsk) {
+        priced = ask
+        offers = emptyList()
+        priceNote = AiText.videoPricing
+        scope.launch {
+            val config = withContext(Threads.thumbnails) { settings.config(AiProvider.OPENROUTER) }
+            if (config.key.isBlank()) { priceNote = AiText.videoNoKey; return@launch }
+            runCatching { AiVideo(config, File(mediaFolder(vm.path))).offers() }
+                .onSuccess { if (priced == ask) { offers = it; priceNote = "" } }.onFailure { if (priced == ask) priceNote = AiText.problem(it) }
+        }
+    }
+
+    fun dropVideo() { priced = null; offers = emptyList(); priceNote = "" }
+
+    /** Has the video made: the user pressed its price. */
+    fun makeVideo(offer: AiOffer) {
+        val ask = priced ?: return
+        if (working || vm.session == null) return
+        dropVideo()
+        film(ask.motion) {
+            val config = withContext(Threads.thumbnails) { settings.config(AiProvider.OPENROUTER) }
+            AiVideo(config, File(mediaFolder(vm.path))).make(offer, ask)
+        }
+    }
+
+    private fun film(motion: AiMotion, video: suspend () -> File) {
+        filming = true
+        run { land(video(), AiText.videoName, motion, emptyList(), AiText.videoMade) }
+    }
+
+    /** Does one long thing, and says how it went. */
+    private fun run(work: suspend () -> AiMessage) {
+        working = true
+        job = scope.launch {
+            try {
+                messages += work()
+            } catch (e: CancellationException) {
+                messages += AiMessage(user = false, text = if (filming) AiText.videoLater else AiText.stopped)
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.w("CapCraft", "assistant: ${e.javaClass.simpleName}")
+                messages += AiMessage(user = false, text = AiText.problem(e), problem = true)
+            } finally {
+                working = false
+                making = false
+                filming = false
+                vm.busy = null
+            }
+        }
+    }
+
     fun send(words: String) {
         val text = words.trim().take(4000)
         if (text.isEmpty() || working || vm.session == null) return
         input = ""
+        template = null
+        dropVideo()
         vm.stop()
         // the last few exchanges, for "the other one", "a little more": what was said, not the edits
         val past = messages.filter { !it.problem }.takeLast(6).map { AiTurn(it.user, if (it.user) it.text else org.json.JSONObject().put("reply", it.text).put("actions", org.json.JSONArray()).toString()) }
@@ -201,29 +325,35 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         share = 0f
         val config = withContext(Threads.thumbnails) { settings.config() }
         val system = withContext(Threads.thumbnails) { vm.getApplication<android.app.Application>().assets.open("motion/instructions.txt").use { it.readBytes().decodeToString() } }
-        val client = AiClient(config)
         val film = AiFilm(vm.getApplication())
         val target = withContext(Threads.thumbnails) { motionFile(File(mediaFolder(vm.path))) }
-        val brief = motion.brief.copy(words = motion.brief.words + "\n\nIn the user's own words:\n" + words)
-        val script = makeMotion(brief, ask = { share = 0f; client.ask(system, it) }) { film.film(brief, it.code, target) { done -> share = done } }
+        val brief = if (motion.brief.ready) motion.brief else motion.brief.copy(words = motion.brief.words + "\n\nIn the user's own words:\n" + words)
+        val shown = if (config.sees && !brief.ready) withContext(Threads.thumbnails) { brief.pictures.take(MOST_SHOTS).mapIndexedNotNull { i, p -> showPhoto("photo $i", p.path) } } else emptyList()
+        val script = makeMotion(brief, ask = { share = 0f; AiClient(config).ask(system, it) }, shown = shown) { film.film(brief, it.code, target) { done -> share = done } }
+        val (sounds, said) = soundsOf(vm.getApplication(), target)
+        withContext(Threads.thumbnails) { keepMotion(target, brief, script) }
         making = false
+        return land(target, script.name, motion, sounds, if (said) AiText.made else AiText.made + "\n" + AiText.noVoiceOver)
+    }
+
+    /** Puts a finished video on the timeline, its sounds under it. */
+    private suspend fun land(target: File, name: String, motion: AiMotion, sounds: List<AiSound>, text: String): AiMessage {
         val session = vm.session ?: throw AiException(AiException.Reason.SERVICE)
         vm.stop()
         vm.busy = AiText.editing
         val at = vm.playhead
         val (runner, before) = withContext(Threads.commands) {
-            keepMotion(target, brief, script)
             val before = session.document()
             val runner = AiRunner(session, AiCatalog.EMPTY, session.view(), at, null, sound = { null }, frame = { w, h -> w to h })
             // half landed is not landed: what was done of it is taken back
-            runCatching { runner.land(target, script.name, motion) }.onFailure { undoTo(session, before); throw it }
+            runCatching { runner.land(target, name, motion, sounds) }.onFailure { undoTo(session, before); throw it }
             runner to before
         }
         vm.busy = null
         vm.applyView(runner.view)
         vm.selected = runner.selected?.takeIf { vm.clip(it) != null }
         runner.ui.forEach(::show)
-        return AiMessage(user = false, text = AiText.made, revision = runner.view.revision, before = before)
+        return AiMessage(user = false, text = text, revision = runner.view.revision, before = before)
     }
 
     /** Stops waiting for an answer. */
@@ -234,7 +364,10 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         val now = vm.timeline ?: throw AiException(AiException.Reason.SERVICE)
         val asked = "Timeline now:\n${describe(now, vm.playhead, vm.selected)}\n\nRequest:\n$text"
         val config = withContext(Threads.thumbnails) { settings.config() }
-        val plan = readPlan(AiClient(config).ask(systemPrompt(looks), alternate(past) + AiTurn(true, asked)))
+        val shown = if (!config.sees) emptyList() else withContext(Threads.thumbnails) {
+            now.rows.flatMap { it.clips }.filter { it.kind == "image" }.distinctBy { it.path }.take(MOST_SHOWN).mapNotNull { showPhoto("photo ${it.id} \"${it.name}\"", it.path) }
+        }
+        val plan = readPlan(AiClient(config).ask(systemPrompt(looks), alternate(past) + AiTurn(true, asked, shown)))
         if (plan.actions.isEmpty()) return AiMessage(user = false, text = plan.reply) to emptyList()
         val session = vm.session ?: throw AiException(AiException.Reason.SERVICE)
         vm.busy = AiText.editing
@@ -254,7 +387,8 @@ class AiAssistant(private val vm: EditorViewModel, private val scope: CoroutineS
         if (changed) vm.applyView(runner.view)
         vm.selected = runner.selected?.takeIf { vm.clip(it) != null }
         runner.ui.forEach(::show)
-        runner.wanted?.let { hint = ""; gather(AiGathering(it, since = System.currentTimeMillis() / 1000)) }
+        runner.priced?.let(::price)
+        runner.wanted?.let { doubt = false; hint = ""; gather(AiGathering(it, since = System.currentTimeMillis() / 1000)) }
         return AiMessage(user = false, text = plan.reply, steps = steps, revision = runner.view.revision.takeIf { changed }, before = before) to runner.motions
     }
 

@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One turn of the conversation: the user's, or the assistant's. */
-data class AiTurn(val user: Boolean, val text: String)
+data class AiTurn(val user: Boolean, val text: String, val photos: List<AiShown> = emptyList())
 
 /** Why the service gave no answer; the panel puts it in the user's language. */
 class AiException(val reason: Reason, val detail: String = "") : Exception("$reason $detail".trim()) {
@@ -65,7 +65,16 @@ class AiClient(private val config: AiConfig) {
             .put(
                 "contents",
                 JSONArray(turns.map { t ->
-                    JSONObject().put("role", if (t.user) "user" else "model").put("parts", JSONArray().put(JSONObject().put("text", t.text)))
+                    JSONObject().put("role", if (t.user) "user" else "model").put(
+                        "parts",
+                        JSONArray().apply {
+                            t.photos.forEach {
+                                put(JSONObject().put("text", it.label))
+                                put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", it.jpeg)))
+                            }
+                            put(JSONObject().put("text", t.text))
+                        },
+                    )
                 }),
             )
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
@@ -100,7 +109,24 @@ class AiClient(private val config: AiConfig) {
 
     private fun messages(turns: List<AiTurn>, system: String? = null) = JSONArray().apply {
         system?.let { put(JSONObject().put("role", "system").put("content", it)) }
-        turns.forEach { put(JSONObject().put("role", if (it.user) "user" else "assistant").put("content", it.text)) }
+        turns.forEach { put(JSONObject().put("role", if (it.user) "user" else "assistant").put("content", content(it))) }
+    }
+
+    private fun content(turn: AiTurn): Any {
+        if (turn.photos.isEmpty()) return turn.text
+        return JSONArray().apply {
+            turn.photos.forEach {
+                put(JSONObject().put("type", "text").put("text", it.label))
+                put(
+                    if (config.provider.wire == Wire.ANTHROPIC) {
+                        JSONObject().put("type", "image").put("source", JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", it.jpeg))
+                    } else {
+                        JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64," + it.jpeg))
+                    },
+                )
+            }
+            put(JSONObject().put("type", "text").put("text", turn.text))
+        }
     }
 
     private fun String.orFail(why: String) = ifBlank { throw AiException(AiException.Reason.ANSWER, why) }
@@ -108,7 +134,7 @@ class AiClient(private val config: AiConfig) {
     private fun list(a: JSONArray?): List<JSONObject> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 
     /** GETs [url], or POSTs [body] to it. Cancelling the coroutine closes the connection. */
-    private suspend fun request(url: String, body: JSONObject? = null): JSONObject = suspendCancellableCoroutine { waiting ->
+    internal suspend fun request(url: String, body: JSONObject? = null): JSONObject = suspendCancellableCoroutine { waiting ->
         val connection = URL(url).openConnection() as HttpURLConnection
         waiting.invokeOnCancellation { thread { runCatching { connection.disconnect() } } }
         thread(name = "capcraft-ai") {

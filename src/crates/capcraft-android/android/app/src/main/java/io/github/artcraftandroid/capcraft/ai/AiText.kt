@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** The assistant's own words, in French on a phone set to French and in English on any other. */
 object AiText {
-    private val french: Boolean get() = Locale.getDefault().language == "fr"
+    internal val french: Boolean get() = Locale.getDefault().language == "fr"
     internal fun t(en: String, fr: String) = if (french) fr else en
 
     val title get() = t("AI assistant", "Assistant IA")
@@ -47,7 +47,7 @@ object AiText {
         "animate" to "animation", "transform" to "position", "frame" to "cadrage", "flip" to "miroir",
         "opacity" to "opacité", "text" to "texte", "editText" to "texte", "captions" to "sous-titres",
         "sound" to "effet sonore", "ratio" to "format", "background" to "arrière-plan", "toOverlay" to "mettre en incrustation",
-        "toMain" to "mettre sur la piste principale", "openTool" to "ouvrir un outil", "motion" to "animation", "photos" to "photos à créer",
+        "toMain" to "mettre sur la piste principale", "openTool" to "ouvrir un outil", "motion" to "animation", "photos" to "photos à créer", "video" to "vidéo réaliste",
     )
 
     val service get() = t("Service", "Service")
@@ -68,8 +68,8 @@ object AiText {
     val save get() = t("Save", "Enregistrer")
     val works get() = t("It works.", "Ça fonctionne.")
     val privacy get() = t(
-        "The key is kept encrypted on this phone. What is sent to the service: your request and the timeline's description (clip names, times, on-screen texts). Never your videos, photos or sound. The service may charge for each request. Dictation uses the phone's own speech recognition.",
-        "La clé est gardée chiffrée sur ce téléphone. Ce qui est envoyé au service : votre demande et la description du montage (noms des clips, durées, textes à l'écran). Jamais vos vidéos, photos ou sons. Le service peut facturer chaque demande. La dictée passe par la reconnaissance vocale du téléphone.",
+        "The key is kept encrypted on this phone. What is sent to the service: your request and the timeline's description (clip names, times, on-screen texts). Never your videos or sound, and your photos only if you allow it above. The service may charge for each request. Dictation uses the phone's own speech recognition.",
+        "La clé est gardée chiffrée sur ce téléphone. Ce qui est envoyé au service : votre demande et la description du montage (noms des clips, durées, textes à l'écran). Jamais vos vidéos ni vos sons, et vos photos seulement si vous l'autorisez ci-dessus. Le service peut facturer chaque demande. La dictée passe par la reconnaissance vocale du téléphone.",
     )
 
     val noMic get() = t("Allow the microphone to speak your commands.", "Autorisez le micro pour dicter vos commandes.")
@@ -107,6 +107,72 @@ object AiText {
     val shotsDrop get() = t("Give up", "Abandonner")
     val shotsThere get() = t("The photos are here. I am making the animation.", "Les photos sont là. Je crée l'animation.")
     val shotUnread get() = t("That picture could not be opened. Save it again.", "Cette image ne s'ouvre pas. Enregistrez-la à nouveau.")
+    val handTitle get() = t("Automatic with Gemini (beta)", "Automatique avec Gemini (bêta)")
+    val handAsk get() = t(
+        "CapCraft can send the requests in Gemini and save the pictures for you, one after the other.\n\nFor that it uses Android's accessibility service. It reads what Gemini shows on the screen, to find the text field and the Send and Save buttons, and taps them. Nothing it reads is kept or sent. It works only during a list of photos, never in another app, and a Stop button stays in sight.\n\nThe first time, it may ask you to show it a button.\n\nTurn on “CapCraft: photos with Gemini” in the next screen. If Android refuses, open the phone's settings, Apps, CapCraft, menu ⋮, “Allow restricted settings”.",
+        "CapCraft peut envoyer les demandes dans Gemini et enregistrer les images à votre place, l'une après l'autre.\n\nPour cela, il utilise le service d'accessibilité d'Android. Il lit ce que Gemini affiche à l'écran, pour trouver le champ de texte et les boutons Envoyer et Enregistrer, et il les touche. Rien de ce qu'il lit n'est gardé ni envoyé. Il ne travaille que pendant une liste de photos, jamais dans une autre application, et un bouton Stop reste affiché.\n\nLa première fois, il peut vous demander de lui montrer un bouton.\n\nActivez « CapCraft : photos avec Gemini » dans l'écran suivant. Si Android refuse, ouvrez les paramètres du téléphone, Applications, CapCraft, menu ⋮, « Autoriser les paramètres restreints ».",
+    )
+    val handAgree get() = t("I agree, open the settings", "J'accepte, ouvrir les réglages")
+    val handNo get() = t("Not now", "Pas maintenant")
+    val handOff get() = t("Turn on “CapCraft: photos with Gemini” in the accessibility settings, then come back.", "Activez « CapCraft : photos avec Gemini » dans les réglages d'accessibilité, puis revenez.")
+    val handReady get() = t("Ready: press Gemini, I do the rest.", "Prêt : touchez Gemini, je fais la suite.")
+    val handForget get() = t("Show the buttons again", "Remontrer les boutons")
+    val handStopped get() = t("Automatic stopped. Go on by hand, or press Gemini again.", "Automatique arrêté. Continuez à la main, ou touchez Gemini à nouveau.")
+    val handWrites get() = t("CapCraft writes the request…", "CapCraft écrit la demande…")
+    val handWaits get() = t("Waiting for the picture…", "J'attends l'image…")
+    val handSaves get() = t("Saving the picture…", "J'enregistre l'image…")
+    val handShowField get() = t("I cannot find the text field. Paste the text yourself, then show me the Send button.", "Je ne trouve pas le champ de texte. Collez le texte vous-même, puis montrez-moi le bouton Envoyer.")
+    val handShowSend get() = t("Show me the Send button.", "Montrez-moi le bouton Envoyer.")
+    val handShowSave get() = t("When the picture is ready, show me the button that saves it.", "Quand l'image est prête, montrez-moi le bouton qui l'enregistre.")
+    val handShowNext get() = t("Nothing saved yet. Show me the next button.", "Rien d'enregistré pour l'instant. Montrez-moi le bouton suivant.")
+    val handNothing get() = t("There is no button there.", "Il n'y a pas de bouton à cet endroit.")
+    val handShow get() = t("Show", "Montrer")
+    val handTouch get() = t("Touch the button now", "Touchez le bouton maintenant")
+    val handStop get() = t("Stop", "Stop")
+    val shotSame get() = t("This is the same picture as before. Make another one.", "C'est la même image que la précédente. Refaites-en une.")
+    val sees get() = t("Show my photos to the AI", "Montrer mes photos à l'IA")
+    val seesHint get() = t(
+        "Small copies of the project's photos are sent to the service you chose, with each request. It then writes better requests, and checks each picture you have made.",
+        "De petites copies des photos du projet sont envoyées au service choisi, à chaque demande. Il écrit alors de meilleures demandes et vérifie chaque image créée.",
+    )
+    fun shotChecking(n: Int) = t("Photo $n is here. The AI is looking at it…", "Photo $n reçue. L'IA la regarde…")
+    fun shotDoubt(n: Int, why: String) = t("Photo $n may not fit: $why\nMake it again, or go on.", "La photo $n ne convient peut-être pas : $why\nRefaites-la, ou continuez.")
+    val shotsReady get() = t("All the photos are here. Redo the one that does not fit, or make the animation.", "Toutes les photos sont là. Refaites celle qui ne va pas, ou créez l'animation.")
+    val noVoiceOver get() = t(
+        "The phone has no voice for the voice-over: install one in the text-to-speech settings, or record it.",
+        "Le téléphone n'a pas de voix pour la voix off : installez-en une dans les réglages de synthèse vocale, ou enregistrez-la.",
+    )
+    val templates get() = t("Ready-made ads", "Modèles de spots")
+    fun templateAsked(name: String) = t("Ready-made ad: $name", "Modèle de spot : $name")
+    val templateNote get() = t(
+        "Free, without a key. Uses the photos of the timeline, up to four, in their order. What you leave empty is not shown.",
+        "Gratuit, sans clé. Utilise les photos de la timeline, quatre au plus, dans leur ordre. Ce que vous laissez vide n'apparaît pas.",
+    )
+    val templateThing get() = t("Product name", "Nom du produit")
+    val templateShop get() = t("Shop name", "Nom de la boutique")
+    val templateLine get() = t("Tagline", "Accroche")
+    val templatePrice get() = t("Price", "Prix")
+    val templateWhen get() = t("Date", "Date")
+    val templateOld get() = t("Old price", "Ancien prix")
+    val templateContact get() = t("Contact or address", "Contact ou adresse")
+    val templateMake get() = t("Make the ad", "Créer le spot")
+    val video get() = t("Realistic AI video", "Vidéo IA réaliste")
+    fun videoWhat(seconds: Int, prompt: String) = "$seconds s, 720p\n$prompt"
+    fun price(name: String, dollars: Double) = "$name · " + String.format(java.util.Locale.US, "%.2f", dollars).let { if (french) it.replace('.', ',') else it } + " $"
+    val videoPricing get() = t("Asking for today's price…", "Je demande le prix du jour…")
+    val videoNoKey get() = t("This needs an OpenRouter key with credit. Add it in the assistant settings, then ask again.", "Il faut une clé OpenRouter avec du crédit. Ajoutez-la dans les réglages de l'assistant, puis redemandez.")
+    val videoNote get() = t(
+        "Paid by your OpenRouter account once pressed, whatever the result. Your photo is sent to the video model. No sound.",
+        "Payée par votre compte OpenRouter dès que vous touchez le prix, quel que soit le résultat. Votre photo est envoyée au modèle vidéo. Sans son.",
+    )
+    val videoFilming get() = t("The model is filming. This takes from one to several minutes…", "Le modèle filme. Cela prend d'une à plusieurs minutes…")
+    val videoMade get() = t("The video is on the timeline.", "La vidéo est sur la timeline.")
+    val videoName get() = t("AI video", "Vidéo IA")
+    val videoFound get() = t("A video paid for earlier was not received. I am fetching it.", "Une vidéo déjà payée n'était pas arrivée. Je la récupère.")
+    val videoLater get() = t(
+        "Stopped. If the video had been sent it stays paid for: I will fetch it the next time this project is opened.",
+        "Arrêté. Si la vidéo était déjà partie, elle reste payée : je la récupérerai à la prochaine ouverture de ce projet.",
+    )
     val stopped get() = t("Animation stopped.", "Animation arrêtée.")
 
     fun problem(e: Throwable): String {

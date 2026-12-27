@@ -26,11 +26,17 @@ class AiSettings(context: Context) {
         get() = prefs.getString("voice", "").orEmpty()
         set(value) = prefs.edit().putString("voice", value).apply()
 
+    /** Whether the service is shown the project's photos: only once the user agreed. */
+    var sees: Boolean
+        get() = prefs.getBoolean("sees", false)
+        set(value) = prefs.edit().putBoolean("sees", value).apply()
+
     fun config(p: AiProvider = provider) = AiConfig(
         p,
         key(p),
         if (p.ownAddress) prefs.getString("base-${p.name}", null) ?: p.base else p.base,
         prefs.getString("model-${p.name}", "").orEmpty(),
+        sees = sees,
     )
 
     /** Whether the assistant can be asked: a key, or a gateway whose address was given. */

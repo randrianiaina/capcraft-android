@@ -26,6 +26,7 @@
         </intent>
         <!-- the apps the assistant hands a photo to, to have pictures made of it -->
         <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.openai.chatgpt" />
     </queries>
 
@@ -71,6 +72,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- sends the photo requests in Gemini for the user, who turns it on; see ai/GeminiHand.kt -->
+        <service
+            android:name=".ai.GeminiHand"
+            android:exported="true"
+            android:label="@string/hand_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/gemini_hand" />
+        </service>
         <service
             android:name=".engine.ExportService"
             android:exported="false"

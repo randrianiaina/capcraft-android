@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">CapCraft</string>
     <string name="share_label">Edit in CapCraft</string>
+    <string name="hand_label">CapCraft: photos with Gemini</string>
+    <string name="hand_summary">Sends the photo requests in Gemini and saves the pictures</string>
+    <string name="hand_description">While there is a list of photos to make, and only if you asked for it in CapCraft, this service writes the text in Gemini, taps Send, then saves the picture. It reads Gemini\'s screen only, sends nothing of what it reads and does nothing the rest of the time. A Stop button stays in sight.</string>
 </resources>

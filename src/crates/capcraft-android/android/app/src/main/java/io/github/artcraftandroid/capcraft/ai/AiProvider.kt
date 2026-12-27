@@ -46,7 +46,7 @@ enum class AiProvider(
 data class AiModel(val id: String, val created: Long = 0)
 
 /** Everything a request needs. */
-data class AiConfig(val provider: AiProvider, val key: String, val base: String = provider.base, val model: String = "") {
+data class AiConfig(val provider: AiProvider, val key: String, val base: String = provider.base, val model: String = "", val sees: Boolean = false) {
     val ready: Boolean get() = key.isNotBlank() || provider.keyOptional
 }
 

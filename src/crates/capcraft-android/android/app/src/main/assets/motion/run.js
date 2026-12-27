@@ -3,7 +3,8 @@
 
 // Films an animation: every frame drawn in turn and handed to the app,
 // which `film` stands for - film.job, film.frame(n, canvas), film.done(),
-// film.failed(why). The same on a computer and on a phone.
+// film.failed(why), and film.sound(wav) and
+// film.voice(json) when the script asks for them. The same on a computer and on a phone.
 'use strict';
 
 async function shoot(film) {
@@ -57,6 +58,17 @@ async function shoot(film) {
     for (let n = 0; n < frames && !failed; n++) {
       frame(n / fps);
       await film.frame(n, canvas);
+    }
+    // The sound last: the pictures say whether the script runs at all, and
+    // one whose sound does not is worth showing silent.
+    if (!failed && !clear && film.sound && typeof SOUND === 'object' && SOUND) {
+      let wav = null;
+      try { wav = makeSound(seconds, SOUND); } catch { wav = null; }
+      if (wav) await film.sound(wav);
+      const voice = (Array.isArray(SOUND.voice) ? SOUND.voice : [])
+        .filter(v => v && typeof v.text === 'string' && v.text.trim() && Number.isFinite(v.at) && v.at >= 0 && v.at < seconds)
+        .slice(0, 12).map(v => ({ at: v.at, text: v.text.trim().slice(0, 400) }));
+      if (voice.length) await film.voice(JSON.stringify(voice));
     }
     if (!failed) film.done();
   } catch (e) {

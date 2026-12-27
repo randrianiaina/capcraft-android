@@ -42,7 +42,7 @@ class AiMotionTest {
         val session = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(MobileSessionInterface::class.java)) { _, m, args ->
             val name = m.name.substringBefore('-')
             calls += name + "(" + args.orEmpty().joinToString(", ") + ")"
-            if (name == "import") {
+            if (name == "import" || name == "importSound") {
                 MediaInfo(id = "m9", kind = "video", durationUs = 10_000_000, width = 1080u, height = 1920u, hasAudio = false)
             } else {
                 created = if (name == "addToMain") "c9" else ""
@@ -152,6 +152,44 @@ class AiMotionTest {
         assertTrue("Photos to ask for" in said && "motion: brief" in said)
         val list = "1. Bouteille ouverte\n".repeat(200)
         assertEquals(list.length, readPlan(JSONObject().put("reply", list).put("actions", JSONArray()).toString()).reply.length)
+    }
+
+    @Test fun aVideoWaitsForItsPrice() {
+        val r = runner(listOf(clip("c1", 0)))
+        assertNull(r.run(listOf(JSONObject("""{"op":"video","prompt":"the bottle opens","duration":5}"""))).single().error)
+        val ask = r.priced!!
+        assertEquals(listOf(6, "/p/media/c1.jpg", listOf("c1")), listOf(ask.seconds, ask.first, ask.motion.replaces))
+        assertTrue(r.motions.isEmpty() && calls.isEmpty())
+        val offers = offersOf(JSONObject("""{"data":[{"id":"google/veo-3.1-fast","pricing_skus":{"duration_seconds_without_audio":"0.10","duration_seconds_without_audio_720p":"0.08"}},{"id":"google/veo-3.1-lite","pricing_skus":{"duration_seconds_without_audio_720p":"0.03"}},{"id":"x","pricing_skus":{}}]}"""))
+        assertEquals(listOf(0.03, 0.08), offers.map { it.rate })
+        assertTrue(offersOf(JSONObject("""{"data":[{"id":"google/veo-3.1-lite","pricing_skus":{"video_tokens":"1"}}]}""")).isEmpty())
+        assertEquals(listOf(4, 4, 6, 8, 8), listOf(1.0, 4.4, 5.0, 7.0, 30.0).map(::filmLength))
+    }
+
+    @Test fun theSoundsGoWithTheirAnimation() {
+        val film = "/p/media/animation-12.mp4"
+        assertTrue(soundsWith("/p/media/animation-12.wav", film) && soundsWith("/p/media/animation-12-voice-2.wav", film))
+        assertFalse(soundsWith("/p/media/animation-123.wav", film) || soundsWith("/p/media/song.wav", film))
+        assertEquals(listOf(1.5 to "Bonjour"), readLines("""[{"at":1.5,"text":" Bonjour "},{"at":2,"text":" "}]"""))
+        assertTrue(readLines("{").isEmpty())
+        val r = runner(listOf(clip("c1", 0)))
+        r.land(File(film), "", AiMotion(AiBrief("", 1080, 1920, 6.0), listOf("c1")), listOf(AiSound(File("/p/media/animation-12.wav"), 0.0), AiSound(File("/p/media/animation-12-voice-1.wav"), 1.5)))
+        assertEquals(listOf("addAudio(m9, 6000000)", "addAudio(m9, 7500000)"), calls.filter { it.startsWith("addAudio") })
+    }
+
+    @Test fun aTemplateIsFilmedAsItIs() = runBlocking {
+        val code = templateScript("function draw(){}", AiTemplateWords(name = " Eau \"Pure\" ", price = "2 500 Ar"), true)
+        val data = JSONObject(code.substringAfter("const DATA = ").substringBefore(";\n"))
+        assertEquals("Eau \"Pure\"", data.getString("name"))
+        var films = 0
+        makeMotion(AiBrief("", 1080, 1920, 10.0, script = code), { error("no service") }) { films++ }
+        assertEquals(1, films)
+    }
+
+    @Test fun whatIsWrongIsReadAndNothingElseIs() {
+        assertEquals("Le bouchon est rouge.", readLook("""Voici : {"ok":false,"why":"Le bouchon est rouge."}"""))
+        assertNull(readLook("""{"ok":true,"why":"x"}"""))
+        assertNull(readLook("je ne sais pas"))
     }
 
     @Test fun framesStayWithinFullHd() {

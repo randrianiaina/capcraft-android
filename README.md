@@ -134,13 +134,16 @@ bar, or **AI** in the tools; each request's edits are undone together.
 * **What it can do**: cut, trim, move, speed, volume, filters, adjustments, effects, transitions, titles, captions,
   sound effects, zooms, aspect ratio, background, silence removal, and open the tools that need your hand.
 * **What leaves the phone**: your request and a description of the timeline (clip names, times, on-screen texts),
-  to the service you chose. Never the videos, photos or sound. Keys are kept encrypted by the phone's keystore.
+  to the service you chose. Never the videos or sound, and the photos only if you allow it. Keys are kept encrypted by the phone's keystore.
   Plain `http` addresses are accepted on a private network only.
 
 The code is in `android/app/src/main/java/.../ai` (`AiPrompt.kt` lists every action, `AiActions.kt` makes them);
 `./gradlew testDebugUnitTest` runs its tests.
 
-<br>
+* **Ready-made ads** (product, promo, opening): free, no key. Fill in the words; the photos of the timeline are used.
+* **Sound** for animations: music and effects are made on the phone, the voice-over is said by its text-to-speech voice.
+* **Your photos** are shown to the AI only if you allow it in its settings, as small copies.
+* **Realistic AI video** through OpenRouter is paid: the price is shown first, and nothing starts until you press it.
 
 ## Planned features
 

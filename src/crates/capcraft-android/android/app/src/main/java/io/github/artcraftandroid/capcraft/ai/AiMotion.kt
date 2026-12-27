@@ -16,7 +16,10 @@ data class AiBrief(
     val pictures: List<AiPicture> = emptyList(),
     /** The script to change, rather than a new one to write. */
     val script: String? = null,
-)
+) {
+    /** Whether its script is filmed as it is, nothing asked of a service: a template's. */
+    val ready get() = words.isEmpty() && script != null
+}
 
 /** An animation to make, and the clips it takes the place of. */
 data class AiMotion(val brief: AiBrief, val replaces: List<String> = emptyList())
@@ -46,7 +49,7 @@ const val MOTION_LONGEST = 60.0
 private const val CORRECTIONS = 2
 
 /** What the service is told, after the instructions; [failed] is a script of its that did not run, and why. */
-fun motionTurns(brief: AiBrief, failed: Pair<AiScript, String>? = null): List<AiTurn> {
+fun motionTurns(brief: AiBrief, failed: Pair<AiScript, String>? = null, shown: List<AiShown> = emptyList()): List<AiTurn> {
     val photos = JSONArray(
         brief.pictures.mapIndexed { i, p -> JSONObject().put("number", i).put("name", p.name).put("width", p.width).put("height", p.height) },
     )
@@ -56,7 +59,7 @@ fun motionTurns(brief: AiBrief, failed: Pair<AiScript, String>? = null): List<Ai
         brief.script?.let { append("\nThe script as it is now:\n$it\n\nChange it as asked, keep the rest as it is, and answer with the whole new script.\n") }
         append("\nWhat is asked:\n${brief.words}")
     }
-    val turns = mutableListOf(AiTurn(true, asked))
+    val turns = mutableListOf(AiTurn(true, asked, shown))
     failed?.let { (script, why) ->
         turns += AiTurn(false, JSONObject().put("name", script.name).put("script", script.code).toString())
         turns += AiTurn(true, "It does not run: $why\nCorrect it and answer with the whole JSON object again.")
@@ -80,9 +83,11 @@ fun readScript(answer: String): AiScript {
 suspend fun makeMotion(
     brief: AiBrief,
     ask: suspend (List<AiTurn>) -> String,
+    shown: List<AiShown> = emptyList(),
     film: suspend (AiScript) -> Unit,
 ): AiScript {
-    var script = readScript(ask(motionTurns(brief)))
+    if (brief.ready) return AiScript("", brief.script.orEmpty()).also { film(it) }
+    var script = readScript(ask(motionTurns(brief, shown = shown)))
     var left = CORRECTIONS
     while (true) {
         try {
@@ -90,7 +95,7 @@ suspend fun makeMotion(
             return script
         } catch (e: AiHalt) {
             if (e.reason != AiHalt.Reason.SCRIPT || left-- == 0) throw e
-            script = readScript(ask(motionTurns(brief, script to e.detail)))
+            script = readScript(ask(motionTurns(brief, script to e.detail, shown)))
         }
     }
 }

@@ -80,9 +80,12 @@ import io.github.artcraftandroid.capcraft.ai.AiMessage
 import io.github.artcraftandroid.capcraft.ai.AiModel
 import io.github.artcraftandroid.capcraft.ai.AiProvider
 import io.github.artcraftandroid.capcraft.ai.AiSettings
+import io.github.artcraftandroid.capcraft.ai.AiTemplate
+import io.github.artcraftandroid.capcraft.ai.AiTemplateWords
 import io.github.artcraftandroid.capcraft.ai.AiText
 import io.github.artcraftandroid.capcraft.ai.AiTurn
 import io.github.artcraftandroid.capcraft.ai.AiVoice
+import io.github.artcraftandroid.capcraft.ai.Hand
 import io.github.artcraftandroid.capcraft.ai.baseAddress
 import io.github.artcraftandroid.capcraft.ai.picturesPermission
 import io.github.artcraftandroid.capcraft.ai.seesPictures
@@ -118,8 +121,8 @@ fun AssistantPanel(vm: EditorViewModel) {
     DisposableEffect(Unit) { onDispose { voice.stop() } }
     // an animation takes a minute or more, and a phone gone to sleep would not finish it
     val screen = LocalView.current
-    DisposableEffect(ai.making) {
-        screen.keepScreenOn = ai.making
+    DisposableEffect(ai.making || ai.filming) {
+        screen.keepScreenOn = ai.making || ai.filming
         onDispose { screen.keepScreenOn = false }
     }
     // back from the other app, what it saved comes in
@@ -132,8 +135,8 @@ fun AssistantPanel(vm: EditorViewModel) {
             }
         }
     }
-    LaunchedEffect(ai.messages.size, ai.working, ai.gathering?.there) {
-        val last = ai.messages.size - 1 + (if (ai.working) 1 else 0) + if (ai.gathering != null) 1 else 0
+    LaunchedEffect(ai.messages.size, ai.working, ai.gathering?.there, ai.priced, ai.template != null) {
+        val last = ai.messages.size - 1 + listOf(ai.working, ai.gathering != null, ai.priced != null, ai.template != null && !ai.working).count { it }
         if (last >= 0) list.animateScrollToItem(last)
     }
 
@@ -176,22 +179,27 @@ fun AssistantPanel(vm: EditorViewModel) {
             }
         },
     ) {
-        if (ai.messages.isEmpty() && !ai.working && ai.gathering == null) {
+        if (ai.messages.isEmpty() && !ai.working && ai.gathering == null && ai.template == null && ai.priced == null) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(if (ready) AiText.intro else AiText.introKey, style = Type.Body.copy(color = Palette.DockText, lineHeight = 20.sp))
                 Spacer(Modifier.height(12.dp))
-                if (!ready) Pill(AiText.setUp, strong = true) { settings = true }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!ready) Pill(AiText.setUp, strong = true) { settings = true }
+                    Pill(AiText.templates) { ai.template = AiTemplate.PRODUCT to AiTemplateWords() }
+                }
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), state = list) {
                 itemsIndexed(ai.messages) { _, m -> Line(m, canUndo = ai.canUndo(m)) { ai.undo(m) } }
                 ai.gathering?.let { g -> item { Shots(ai, g) } }
+                if (ai.priced != null) item { VideoCard(ai) }
+                if (ai.template != null && !ai.working) item { TemplateCard(ai) }
                 if (ai.working) {
                     item {
                         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(16.dp), color = Palette.Accent, strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(if (ai.making) AiText.making(ai.share) else AiText.working, style = Type.Small.copy(fontSize = 13.sp))
+                            Text(if (ai.filming) AiText.videoFilming else if (ai.making) AiText.making(ai.share) else AiText.working, style = Type.Small.copy(fontSize = 13.sp))
                         }
                     }
                 }
@@ -202,7 +210,11 @@ fun AssistantPanel(vm: EditorViewModel) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) { AiText.examples.forEach { line -> Pill(line) { ai.input = line } } }
+            ) {
+                AiText.examples.forEach { line -> Pill(line) { ai.input = line } }
+            }
+        } else if (ai.messages.isNotEmpty() && !ai.working && ai.template == null && ai.gathering == null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { Pill(AiText.templates) { ai.template = AiTemplate.PRODUCT to AiTemplateWords() } }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
             // photos and videos for it to work on, put at the end of the main track
@@ -276,7 +288,7 @@ private fun Line(m: AiMessage, canUndo: Boolean, onUndo: () -> Unit) {
             )
         }
         // an animation is made after the edits are, and says so itself
-        val done = m.steps.count { it.error == null && it.op != "motion" && it.op != "photos" }
+        val done = m.steps.count { it.error == null && it.op != "motion" && it.op != "photos" && it.op != "video" }
         if (done > 0 || canUndo) {
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (done > 0) {
@@ -298,6 +310,82 @@ private fun Line(m: AiMessage, canUndo: Boolean, onUndo: () -> Unit) {
     }
 }
 
+@Composable
+private fun CardFrame(title: String, away: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Raised).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = Type.Body, modifier = Modifier.weight(1f))
+            Text(AiText.shotsDrop, style = Type.Small, modifier = Modifier.clickable(onClick = away).padding(8.dp))
+        }
+        content()
+    }
+}
+
+/** An advert to fill in: no service is asked, so it needs no key. */
+@Composable
+private fun TemplateCard(ai: AiAssistant) {
+    val (which, words) = ai.template ?: return
+    fun set(w: AiTemplateWords) { ai.template = which to w }
+    CardFrame(AiText.templates, { ai.template = null }) {
+        Choices(AiTemplate.entries.map { it to it.label }, which) { ai.template = it to words }
+        val shop = which == AiTemplate.OPENING
+        Blank(if (shop) AiText.templateShop else AiText.templateThing, words.name) { set(words.copy(name = it)) }
+        Blank(AiText.templateLine, words.line) { set(words.copy(line = it)) }
+        Blank(if (shop) AiText.templateWhen else AiText.templatePrice, words.price) { set(words.copy(price = it)) }
+        if (which == AiTemplate.PROMO) Blank(AiText.templateOld, words.old) { set(words.copy(old = it)) }
+        Blank(AiText.templateContact, words.contact) { set(words.copy(contact = it)) }
+        Text(AiText.templateNote, style = Type.Small.copy(lineHeight = 17.sp))
+        if (words.name.isNotBlank()) Pill(AiText.templateMake, strong = true) { ai.makeTemplate() }
+    }
+}
+
+@Composable
+private fun Blank(label: String, value: String, onChange: (String) -> Unit) {
+    Column {
+        Text(label, style = Type.Small, modifier = Modifier.padding(bottom = 3.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = { onChange(it.take(120)) },
+            singleLine = true,
+            textStyle = Type.Body,
+            cursorBrush = SolidColor(Palette.Accent),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.Panel).padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
+}
+
+/** A realistic video: its price is the button. */
+@Composable
+private fun VideoCard(ai: AiAssistant) {
+    val ask = ai.priced ?: return
+    CardFrame(AiText.video, { ai.dropVideo() }) {
+        Text(AiText.videoWhat(ask.seconds, ask.prompt), style = Type.Small.copy(lineHeight = 17.sp), maxLines = 8)
+        if (ai.priceNote.isNotEmpty()) Text(ai.priceNote, style = Type.Small.copy(lineHeight = 17.sp, color = Palette.Accent))
+        ai.offers.forEachIndexed { i, offer -> Pill(AiText.price(offer.name, offer.rate * ask.seconds), strong = i == 0) { ai.makeVideo(offer) } }
+        if (ai.offers.isNotEmpty()) Text(AiText.videoNote, style = Type.Small.copy(lineHeight = 17.sp))
+    }
+}
+
+/** What the helper does, said in full before it is turned on. */
+@Composable
+private fun HandAsk(no: () -> Unit, yes: () -> Unit) {
+    Dialog(onDismissRequest = no) {
+        Column(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF242424)).padding(18.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(AiText.handTitle, style = Type.Body.copy(fontSize = 17.sp))
+            Text(AiText.handAsk, style = Type.Small.copy(fontSize = 13.sp, lineHeight = 19.sp, color = Palette.DockText))
+            Pill(AiText.handAgree, strong = true, onClick = yes)
+            Pill(AiText.handNo, onClick = no)
+        }
+    }
+}
+
 /** The photos an animation waits for: made in another app, brought in as they are saved. */
 @Composable
 private fun Shots(ai: AiAssistant, g: AiGathering) {
@@ -307,6 +395,12 @@ private fun Shots(ai: AiAssistant, g: AiGathering) {
         going?.let(ai::openIn)
         going = null
     }
+    var asking by remember { mutableStateOf(false) }
+    if (asking) HandAsk(
+        no = { asking = false },
+        yes = { asking = false; Hand.want(context, true); Hand.openSettings(context) },
+    )
+    val hand = Hand.wanted(context)
     Column(
         Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Raised).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -328,6 +422,31 @@ private fun Shots(ai: AiAssistant, g: AiGathering) {
                 if (there) Text(AiText.shotAgain, style = Type.Small.copy(color = Palette.Accent), modifier = Modifier.clickable(enabled = !ai.working) { ai.photoAgain(i) }.padding(horizontal = 8.dp, vertical = 5.dp))
             }
         }
+        // off until asked for: it taps in another app
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(enabled = !ai.working) {
+                when {
+                    hand && !Hand.connected -> Hand.openSettings(context)
+                    hand -> { Hand.want(context, false); Hand.over() }
+                    else -> asking = true
+                }
+            }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(18.dp).clip(RoundedCornerShape(5.dp)).background(if (hand) Palette.Accent else Color.Transparent)
+                    .border(1.dp, if (hand) Palette.Accent else Palette.TextSecondary, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
+            ) { if (hand) Glyph(LucideIcons.Check, Palette.OnAccent, size = 13.dp) }
+            Text(AiText.handTitle, style = Type.Small.copy(fontSize = 13.sp, color = Palette.Text), modifier = Modifier.weight(1f).padding(start = 8.dp))
+            if (hand && Hand.taught(context)) {
+                Text(AiText.handForget, style = Type.Small.copy(color = Palette.Accent), modifier = Modifier.clickable { Hand.forget(context) }.padding(4.dp))
+            }
+        }
+        if (hand) Text(
+            if (!Hand.connected) AiText.handOff else Hand.said.ifEmpty { AiText.handReady },
+            style = Type.Small.copy(lineHeight = 17.sp, color = if (Hand.connected) Palette.TextSecondary else Color(0xFFFF8A8B)),
+        )
         Text(ai.hint.ifEmpty { AiText.shotsIntro }, style = Type.Small.copy(lineHeight = 17.sp, color = if (ai.hint.isEmpty()) Palette.TextSecondary else Palette.Accent))
         if (g.now != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -367,6 +486,7 @@ fun AssistantSettings(settings: AiSettings, onClose: () -> Unit) {
     var c by remember { mutableStateOf(settings.config()) }
     var address by remember { mutableStateOf(c.base) }
     var voice by remember { mutableStateOf(settings.voice) }
+    var sees by remember { mutableStateOf(settings.sees) }
     var shown by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -445,6 +565,16 @@ fun AssistantSettings(settings: AiSettings, onClose: () -> Unit) {
                 Field(c.model, { c = c.copy(model = it); said = null }, KeyboardType.Uri, hint = AiText.automatic)
                 Link(AiText.chooseModel) { if (!busy) work { now -> models = AiClient(now).models().sortedBy { it.id } } }
 
+                Label(AiText.sees)
+                Row(Modifier.fillMaxWidth().clickable { sees = !sees }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(if (sees) Palette.Accent else Color.Transparent)
+                            .border(1.dp, if (sees) Palette.Accent else Palette.TextSecondary, RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { if (sees) Glyph(LucideIcons.Check, Palette.OnAccent, size = 14.dp) }
+                    Text(AiText.seesHint, style = Type.Small.copy(lineHeight = 17.sp), modifier = Modifier.weight(1f).padding(start = 10.dp))
+                }
+
                 Label(AiText.voice)
                 Choices(VOICES.map { (tag, name) -> tag to name.ifEmpty { AiText.phoneLanguage } }, voice) { voice = it }
 
@@ -465,7 +595,7 @@ fun AssistantSettings(settings: AiSettings, onClose: () -> Unit) {
                 Button(AiText.save, strong = true, enabled = !busy, modifier = Modifier.weight(1f)) {
                     current()?.let { now ->
                         scope.launch {
-                            withContext(Threads.thumbnails) { runCatching { settings.save(now); settings.voice = voice } }
+                            withContext(Threads.thumbnails) { runCatching { settings.save(now); settings.voice = voice; settings.sees = sees } }
                                 .onSuccess { onClose() }.onFailure { said = false to AiText.problem(it) }
                         }
                     }

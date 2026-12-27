@@ -119,8 +119,15 @@ fun openGenerator(context: Context, generator: AiGenerator, words: String, joine
             .putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, words)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", uri) }
     }
+    // on many phones it is the Google app that takes what is shared with Gemini
+    val other = share?.takeIf { generator == AiGenerator.GEMINI }?.let { asked ->
+        val any = Intent(asked).setPackage("com.google.android.googlequicksearchbox")
+        val to = context.packageManager.queryIntentActivities(any, 0).firstOrNull { "gemini" in it.loadLabel(context.packageManager).toString().lowercase() }
+        to?.let { Intent(any).setClassName(it.activityInfo.packageName, it.activityInfo.name) }
+    }
     val ways = listOfNotNull(
         share,
+        other,
         context.packageManager.getLaunchIntentForPackage(generator.pkg),
         Intent(Intent.ACTION_VIEW, Uri.parse(generator.page)),
     )
@@ -152,6 +159,9 @@ fun newPictures(context: Context, since: Long, taken: Set<Long>): List<Pair<Long
         }
     }.orEmpty()
 }.getOrDefault(emptyList())
+
+/** Whether two files hold the same bytes. */
+fun sameFile(a: File, b: File): Boolean = a.length() == b.length() && runCatching { a.readBytes().contentEquals(b.readBytes()) }.getOrDefault(false)
 
 /** The size of the picture in [file], or null when it does not open. */
 fun pictureSize(file: File): Pair<Int, Int>? {
